@@ -225,7 +225,7 @@ function init(){window.addEventListener('error',e=>{if(e.error?.name==='ReviewLo
   const box=$('sidePanel');box.addEventListener('click',onClick);box.addEventListener('change',onChange);box.addEventListener('keydown',onKey);box.addEventListener('focusout',()=>setTimeout(()=>{if(ui.pending&&!box.contains(document.activeElement))draw(true)},0))}
 // Edit commands refused in review mode (looking, checking, exporting and review commands still work).
 const SAFE=new Set(['addToShapes','keepAllShapes','rackExport','exportDxf','exportDxfAll','save','saveAs','open','new','newBlank','myDrawings','importVisio','share','print','printAll','exportPng','exportPng4','exportPngT','exportSvg','exportVsdx','exportDrawio','copyPng','closePrint','printNow',
-  'copy','selectAll','selectNone','selectByType','invertSel','find','palette','help','shortcuts','about','tour','check','spof','trace','traceFrom','traffic','poeBudget','storage','filter','clearAnalysis',
+  'copy','selectAll','selectNone','selectByType','invertSel','find','palette','help','shortcuts','about','tour','check','spof','trace','traceFrom','traffic','poeBudget','storage','cctvCalc','filter','clearAnalysis',
   'repInventory','repCables','repBom','repRack','repVlan','repIp','repPoe','repCctv','exportCsv','fit','fitSelection','zoom100','zoomIn','zoomOut','present','fullscreen','focusMode','resetLayout','toggleLeft','toggleRight','toggleRibbon','toggleHeader','toggleStatus','uiTheme','docProps',
   'reviewMode','reviewComment','reviewFindings','reviewChecklist','reviewChanges','reviewReport','reviewComplete','checkConnections','checkLabels','checkReadability','nextFinding','prevFinding']);
 const guard=k=>!S.reviewMode||SAFE.has(k)||k.startsWith('toggle_');

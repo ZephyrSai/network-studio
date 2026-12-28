@@ -35,7 +35,7 @@ const RIBBON=[
   {id:'analyze',name:'Analyze',groups:[
     {name:'Validate',items:[B('check','Check diagram','check','All findings: connections, labels & data, readability, network design — click one to go to it, fix it or accept it',true),B('checkConnections','Connections','connect','Unattached lines, dangling ends, self-connections, reused ports'),B('checkLabels','Labels & data','fields','Free labels, duplicate identifiers, labels that disagree with the data'),B('checkReadability','Readability','find','Overlapping labels or links, hidden text, lines through devices, content off the page')]},
     {name:'Resilience',items:[B('spof','Single points of failure','spof','Highlight devices and links whose failure isolates part of the network',true),B('trace','Trace path','trace','Click a device, then the destination')]},
-    {name:'Capacity',items:[B('traffic','Stream traffic','traffic','Route camera streams to recorders and show link utilisation',true),B('poeBudget','PoE budget','poe'),B('storage','CCTV storage','storage')]},
+    {name:'Capacity',items:[B('traffic','Stream traffic','traffic','Route camera streams to recorders and show link utilisation',true),B('poeBudget','PoE budget','poe'),B('storage','CCTV storage','storage','What each recorder on the drawing has to hold'),B('cctvCalc','CCTV calculator','calc','Bitrate, storage and disks from resolution, frame rate, codec and recorded hours')]},
     {name:'View',items:[B('filter','Highlight by data','filter','Dim everything that does not match'),B('clearAnalysis','Clear','clear','Esc')]}]},
   {id:'review',name:'Review',groups:[
     {name:'Review',items:[B('reviewMode','Review mode','review','Inspect and annotate without changing the layout: click selects, drag pans, edits are locked',true)]},

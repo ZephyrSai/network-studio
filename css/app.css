@@ -511,6 +511,9 @@ aside.right.side .inspHead,aside.right.side #inspector{display:none}
 .chg.added i{background:#16a34a}.chg.modified i{background:#d97706}.chg.removed i{background:#dc2626}.chg.removed span{text-decoration:line-through;color:var(--muted)}
 .rvComplete{border-top:1px solid var(--border);margin-top:14px;padding-top:10px}.rvComplete button{display:flex;align-items:center;gap:6px}
 .hist{font-size:12px;padding:3px 0}
+.row.r5{grid-template-columns:repeat(5,1fr);margin-top:10px}.row.r5 input,.row.r5 select{width:100%!important}
+table.report.edit select{padding:4px 5px;font-size:12px;max-width:150px}
+@media (max-width:860px){.row.r5{grid-template-columns:1fr 1fr}}
 .kpis.k3{grid-template-columns:repeat(3,1fr)}
 /* review mode */
 body.reviewing .workarea{box-shadow:inset 0 0 0 3px #f59e0b88}

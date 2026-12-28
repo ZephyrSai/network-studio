@@ -6,11 +6,11 @@ const load=f=>vm.runInContext(fs.readFileSync(path.join(__dirname,'../js',f),'ut
 for(const f of['core.js','stencils.js','shapes.js','router.js','layout.js','connectors.js','constraints.js','merge.js','racks.js','revisions.js','joinlines.js','checks.js','review.js'])load(f);
 vm.runInContext(`var S={prefs:{newDisplay:'symbol'},linkType:'eth',selected:new Set(),history:[],pageIndex:0,highlights:new Set(),doc:Core.newDoc('t')};var pg=()=>S.doc.pages[S.pageIndex];
   var mutate=f=>f(),picked=()=>[],isLocked=()=>false,itemVisible=()=>true,grid=v=>Math.round(v/10)*10,fit=()=>{},notify=()=>{},remember=()=>{},clearTransient=()=>{},changed=()=>{},render=()=>{},renderNow=()=>{},applyThemeToNew=()=>{},html=s=>s;`,ctx);
-for(const f of['render.js','analysis.js','builder.js','templates.js'])load(f);
+for(const f of['cctv.js','render.js','analysis.js','builder.js','templates.js'])load(f);
 // app.js names the modules use; drawing on screen is not part of these tests
 vm.runInContext('var C=Core;render=renderNow=()=>{};',ctx);
 vm.runInContext(`var RackUI={unitOf:dev=>S.doc.pages.flatMap(p=>p.items).find(x=>x.ref===dev.id&&Racks.isItem(x))};`,ctx);load('inventory.js');
-const X=ctx,{Core:C,Shapes,Analysis:A,Builder:B,Inventory,Review,Revisions,Merge,Templates}=X;
+const X=ctx,{Core:C,Cctv,Shapes,Analysis:A,Builder:B,Inventory,Review,Revisions,Merge,Templates}=X;
 const doc=()=>{const d=C.newDoc('t');X.S.doc=d;X.S.pageIndex=0;return[d,d.pages[0]]};
 const dev=(p,type,x,y,name,data={})=>{const n=Shapes.make(type,x,y,name);n.data={...n.data,...data};p.items.push(n);return n};
 const link=(p,a,b,lt='eth',data={})=>{const e=C.edge([C.center(a),C.center(b)],{node:a.id,port:null},{node:b.id,port:null});Shapes.applyLinkType(e,lt);Object.assign(e.data,data);p.items.push(e);return e};
@@ -255,3 +255,24 @@ test('drawings from before quantity and length get both fields, in their place',
 test('every camera shape records, draws PoE and has a camera’s fields; every PoE device type has a default draw',()=>{
   for(const t of C.CAMERAS)if(!t.startsWith('x-')){const[d,p]=doc(),c=dev(p,t,0,0,'CAM'),sw=dev(p,'switch',200,0,'SW',{poeBudget:370}),r=dev(p,'nvr',400,0,'NVR');link(p,c,sw);link(p,sw,r);assert.equal(A.traffic(p).recorders[0].cams,1,t);assert.ok(A.poe(p)[0].draw>0,t);assert.ok(d.fields.filter(f=>['bitrate','poeDraw'].includes(f.key)).every(f=>f.scope.includes(t)),t)}
   for(const t of C.POE_LOADS)if(!t.startsWith('x-'))assert.ok(A.DEFAULT_POE[t]>0,t)});
+
+test('CCTV estimate: what a camera streams at, from what its data sheet says',()=>{
+  for(const[v,want]of[['2 MP (1080p)',2.07],['1080p',2.07],['1920x1080',2.07],['4K',8.29],['8MP',8.29],['3840 × 2160',8.29],['5 megapixel',5.04],['720p',.92],['',null],['wide',null]])assert.equal(Cctv.mp(v),want,v);
+  for(const[v,want]of[['H.264','H.264'],['h264+','H.264 smart'],['HEVC','H.265'],['H.265+','H.265 smart'],['Zipstream H.265','H.265 smart'],['MJPEG','MJPEG'],['',null]])assert.equal(Cctv.codecOf(v),want,v);
+  const e=(resolution,fps,codec,scene)=>Cctv.est({resolution,fps,codec,scene});assert.equal(e('1080p',25,'H.264'),4);assert.equal(e('4K',25,'H.264'),16);assert.equal(e('4K',25,'H.265'),8);assert.equal(e('1080p',''),4,'nothing said: 25 frames, H.264');assert.ok(e('1080p',12,'H.264')>2&&e('1080p',12,'H.264')<4*12/25*1.4,'half the frames is more than half the data');assert.equal(e('',25,'H.264'),null);assert.ok(e('4 MP',25,'H.265','busy')>e('4 MP',25,'H.265')&&e('4 MP',25,'H.265')>e('4 MP',25,'H.265','quiet'));
+  assert.ok(Math.abs(Cctv.storageTB(4,30)-1.296)<1e-9,'4 Mb/s for 30 days');assert.ok(Math.abs(Cctv.storageTB(4,30,8)-.432)<1e-9)});
+
+test('CCTV disks: whole disks, what RAID sets aside, spare room',()=>{
+  const n=(tb,o)=>Cctv.disks(tb,{spare:0,...o}).count;assert.equal(n(40,{size:10,raid:'none'}),4);assert.equal(n(40,{size:10,raid:'raid5'}),5);assert.equal(n(40,{size:10,raid:'raid6'}),6);assert.equal(n(40,{size:10,raid:'raid10'}),8);assert.equal(n(40.1,{size:10,raid:'none'}),5);assert.equal(n(40,{size:10,raid:'raid5',spare:10}),6);assert.equal(n(40,{size:10,raid:'raid5',hot:1}),6);
+  assert.equal(n(3,{size:10,raid:'raid5'}),3,'RAID 5 needs three');assert.equal(n(3,{size:10,raid:'raid6'}),4);assert.equal(n(3,{size:10,raid:'raid10'}),4);assert.equal(n(0,{size:10,raid:'raid5'}),0);assert.equal(Cctv.disks(3,{size:10,raid:'raid5',spare:0}).usable,20)});
+
+test('CCTV: cameras without a bitrate use their resolution, recorded hours shrink the storage, a short recorder is found',()=>{
+  const[d,p]=doc(),s=dev(p,'switch',0,0,'SW'),n=dev(p,'nvr',400,0,'NVR',{retention:30,storageTB:2});link(p,s,n);link(p,s,dev(p,'camera',0,200,'A',{resolution:'1080p',fps:25,codec:'H.264'}));link(p,s,dev(p,'dome'+'camera',200,200,'B',{bitrate:4,recHours:12}));
+  const r=A.traffic(p).recorders[0];assert.equal(r.mbps,8);assert.equal(r.kept,6);const row=A.cctvReport(d).rows[0];assert.match(row[3],/8\.0 Mb\/s · recorded 18 h\/day/);assert.equal(row[5],'1.9 TB');assert.equal(row[7],'OK');eq(found(d,'store'),[]);
+  n.data.storageTB=1;assert.match(found(d,'store')[0].message,/needs 1\.9 TB .* 2 cameras for 30 days; it has 1 TB/);delete n.data.storageTB;eq(found(d,'store'),[],'nothing to compare with')});
+
+test('CCTV calculator: one line per kind, totals and report agree',()=>{
+  const[,p]=doc();for(let i=0;i<3;i++)dev(p,'domecamera',i*100,0,'D'+i,{resolution:'4 MP',fps:25,codec:'H.265'});dev(p,'bulletcamera',0,200,'Perimeter',{qty:10,bitrate:6});const rows=Cctv.linesFrom(p.items);eq(rows.map(r=>[r.name,r.qty,r.ids.length]),[['Dome Camera',3,3],['Bullet Camera',10,1]]);assert.equal(rows[1].mbps,6);assert.equal(rows[0].mbps,Cctv.est({resolution:'4 MP',fps:25,codec:'H.265'}));
+  const o={days:30,spare:10,size:10,raid:'raid5',hot:0},t=Cctv.totals(rows,o);assert.equal(t.cams,13);assert.ok(Math.abs(t.tb-Cctv.storageTB(t.live,30))<1e-9);const rep=Cctv.report(rows,o);assert.ok(rep.rows.every(r=>r.length===rep.columns.length));assert.equal(rep.rows[2][1],13)});
+
+test('fields added since a drawing was made go where a new drawing has them, and custom ones stay',()=>{const d=C.newDoc('old');d.fields=d.fields.filter(f=>!['resolution','fps','codec','recHours','qty'].includes(f.key));d.fields.push({key:'x_asset',label:'Asset'});const v=C.validate(JSON.parse(JSON.stringify(d)));eq(v.fields.map(f=>f.key),[...C.FIELDS.map(f=>f.key),'x_asset'])});
