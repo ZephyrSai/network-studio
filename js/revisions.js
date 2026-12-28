@@ -15,15 +15,21 @@ function nextRev(r,major=false){r=String(r??'').trim();if(!r)return'A';
 // What counts as a change: geometry, text, data and style of real content — not routing noise, legends,
 // revision tables or the revision markup itself.
 const round=v=>Math.round((+v||0)*2)/2;
-function fingerprint(n){const o={k:n.kind,t:n.type,l:(n.labels||[]).map(l=>l.text),d:n.data,s:n.stroke,f:n.fill,ds:n.dash,dp:n.display,lt:n.linkType,ly:n.layer};
-  if(n.kind==='edge'){o.a=n.from?.node||null;o.b=n.to?.node||null;o.w=n.strokeWidth}else{o.x=round(n.x);o.y=round(n.y);o.w=round(n.w);o.h=round(n.h);o.r=n.rotation||0}
-  if(n.kind==='table')o.rows=n.rows;let h=2166136261;const s=JSON.stringify(o);for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return(h>>>0).toString(36)}
+// v 2 also looks at the ports a link is on. A baseline made by an earlier version is compared the way it was made, or every link in it would look changed.
+const hash=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return(h>>>0).toString(36)};
+const onPort=(r,at)=>{const p=r?.port&&at?.get(r.node)?.ports?.find(q=>q.id===r.port);return p&&!/^(top|right|bottom|left|edge \d+|port \d+)$/i.test(p.name||'')?p.name:''};
+function fingerprint(n,v=2,at=null){const o={k:n.kind,t:n.type,l:(n.labels||[]).map(l=>l.text),d:n.data,s:n.stroke,f:n.fill,ds:n.dash,dp:n.display,lt:n.linkType,ly:n.layer};
+  if(n.kind==='edge'){o.a=n.from?.node||null;o.b=n.to?.node||null;o.w=n.strokeWidth;if(v>1)o.p=[n.fromIf||'',n.toIf||'',onPort(n.from,at),onPort(n.to,at)]}else{o.x=round(n.x);o.y=round(n.y);o.w=round(n.w);o.h=round(n.h);o.r=n.rotation||0}
+  if(n.kind==='table')o.rows=n.rows;return hash(JSON.stringify(o))}
 const tracked=n=>!MARKUP.has(n.type)&&n.kind!=='legend'&&!n.revTable&&n.pin!=='frame';
-function snapshot(doc){const out={};for(const p of doc.pages)for(const n of p.items)if(tracked(n))out[n.id]=fingerprint(n);return out}
-function changes(doc){const base=doc.revBaseline?.items;if(!base)return{added:[],modified:[],removed:[],count:0,known:false};const seen=new Set(),added=[],modified=[];
-  for(const p of doc.pages)for(const n of p.items){if(!tracked(n))continue;seen.add(n.id);const f=base[n.id];if(f==null)added.push(n.id);else if(f!==fingerprint(n))modified.push(n.id)}
-  const removed=Object.keys(base).filter(id=>!seen.has(id));return{added,modified,removed,count:added.length+modified.length+removed.length,known:true}}
-function setBaseline(doc){doc.revBaseline={rev:doc.meta.revision,at:new Date().toISOString(),items:snapshot(doc)}}
+// Every item that counts, with its fingerprint and page.
+function prints(doc,v=2){const out=[];for(const p of doc.pages){const at=new Map(p.items.map(n=>[n.id,n]));for(const n of p.items)if(tracked(n))out.push([n,fingerprint(n,v,at),p])}return out}
+const vlanPrint=doc=>hash(JSON.stringify((doc.vlans||[]).map(v=>[v.id,v.name,v.subnet,v.gateway].map(x=>String(x??'')))));
+function snapshot(doc){return Object.fromEntries(prints(doc).map(([n,f])=>[n.id,f]))}
+function changes(doc){const b=doc.revBaseline,base=b?.items;if(!base)return{added:[],modified:[],removed:[],vlans:false,count:0,known:false};const seen=new Set(),added=[],modified=[];
+  for(const[n,f]of prints(doc,b.v||1)){seen.add(n.id);const was=base[n.id];if(was==null)added.push(n.id);else if(was!==f)modified.push(n.id)}
+  const removed=Object.keys(base).filter(id=>!seen.has(id)),vlans=b.vlans!=null&&b.vlans!==vlanPrint(doc);return{added,modified,removed,vlans,count:added.length+modified.length+removed.length+(vlans?1:0),known:true}}
+function setBaseline(doc){doc.revBaseline={rev:doc.meta.revision,at:new Date().toISOString(),v:2,vlans:vlanPrint(doc),items:snapshot(doc)}}
 
 // Log and tables.
 function ensureLog(doc){if(!Array.isArray(doc.revisions)||!doc.revisions.length)doc.revisions=[{rev:doc.meta?.revision||'1.0',date:(doc.meta?.created||new Date().toISOString()).slice(0,10),description:'Initial issue',by:doc.meta?.author||''}];return doc.revisions}
@@ -54,6 +60,6 @@ function issue(doc,{rev,date=today(),description='',by='',clouds=false,clearClou
   let made=0;if(clouds&&ch.known)made=cloudChanges(doc,ch,rev);
   doc.revisions.push({rev,date,description,by});doc.meta.revision=rev;syncTables(doc);setBaseline(doc);return{changes:ch,clouds:made}}
 
-return{nextRev,fingerprint,snapshot,changes,setBaseline,ensureLog,syncTables,newTable,tableRows,cloud,delta,markupLayer,clusters,cloudChanges,issue,MARKUP,today};
+return{nextRev,fingerprint,prints,vlanPrint,snapshot,changes,setBaseline,ensureLog,syncTables,newTable,tableRows,cloud,delta,markupLayer,clusters,cloudChanges,issue,MARKUP,today};
 })();
 if(typeof module!=='undefined')module.exports=Revisions;

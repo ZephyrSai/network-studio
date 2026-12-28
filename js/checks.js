@@ -81,7 +81,10 @@ function connectivity(items,add){
 // A page whose links are drawn as several separate lines end to end.
 function pieces(doc,page,add){if(typeof JoinLines==='undefined')return;const p=JoinLines.pending(doc,page);if(p)add('warning',[],`${p.links} link${p.links===1?' is':'s are'} drawn in several pieces (${p.pieces} separate lines, end to end).`,'pieces',{sub:page.id,at:p.at,fixes:[{id:'join',label:p.links===1?'Join it':'Join them'}]})}
 
-const CIDR_RE=/\b\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}\b/g,PLACE_RE=/\{\{[^}]*\}\}/g,VLAN_RE=/\bVLAN[\s#:-]*(\d{1,4})\b/gi,SPEED_RE=/\b(\d+(?:\.\d+)?)\s*([KMGT])(?:b(?:ps|\/s|it\/s)?|bE|E)?\b/gi;
+const CIDR_RE=/\b\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}\b/g,PLACE_RE=/\{\{[^}]*\}\}/g,VLAN_RE=/\bVLAN[\s#:-]*(\d{1,4})\b/gi,// a speed in a label: "10G", "2×10G", "100 Mbps", "1GbE" — not a length ("90 m") or a bare "5 K"
+  SPEED_RE=/\b(?:\d+\s*[x×*]\s*)?\d+(?:[.,]\d+)?(?:\s*(?:[KMGTkmgt][bB](?:[pP][sS]|\/[sS]|[iI][tT](?:\/[sS])?|[eE])?|[MGT][eE]?)|g)(?!\w)/g;
+// what a link's speed may be called: all of it, or one cable of the bundle ("10G" on 2×10G)
+const speedsOf=s=>[Shapes.speedMbps(s),Shapes.speedMbps(String(s).replace(/^\s*\d+\s*[x×*]\s*(?=\d)/,''))];
 const literal=s=>String(s||'').replace(PLACE_RE,'');
 const ipsShown=s=>[...new Set(C.ipsIn(literal(s).replace(CIDR_RE,'')))];
 function labelsData(items,add,doc,all){
@@ -99,11 +102,11 @@ function labelsData(items,add,doc,all){
         if(ips.length)add('warning',n.id,`“${nm}”: the label shows ${ip}, but the IP address in its data is ${main}.`,'mismatch',{sub:'ip:'+ip,fixes:[{id:'useData',label:`Show ${main}`},{id:'useLabel',label:`Set the IP to ${ip}`}],fix:{label:l?.id,field:'ip',from:ip,to:main}});
         else add('info',n.id,`“${nm}”: the label shows ${ip}, but the device has no IP address in its data.`,'labelonly',{sub:'ip:'+ip,fixes:[{id:'useLabel',label:`Set the IP to ${ip}`}],fix:{label:l?.id,field:'ip',from:ip}})}}
     if(isDev(n)||n.kind==='zone'){const want=String(n.data?.vlan??'').split(/[,;\s]+/).filter(Boolean);
-      if(want.length)for(const m of new Set([...literal(n.labels.map(l=>l.text).join('\n')).matchAll(VLAN_RE)].map(m=>String(+m[1]))))if(!want.includes(m)){const l=labelWith(s=>[...s.matchAll(VLAN_RE)].some(x=>String(+x[1])===m));
+      if(want.length)for(const m of new Set([...literal(n.labels.map(l=>l.text).join('\n')).matchAll(VLAN_RE)].map(m=>String(+m[1]))))if(!C.vlanIn(n.data.vlan,m)){const l=labelWith(s=>[...s.matchAll(VLAN_RE)].some(x=>String(+x[1])===m));
         add('warning',n.id,`“${nm}”: the label says VLAN ${m}, but its data says VLAN ${want.join(', ')}.`,'mismatch',{sub:'vlan:'+m,fixes:[{id:'useData',label:`Show VLAN ${want[0]}`},{id:'useLabel',label:`Set the VLAN to ${m}`}],fix:{label:l?.id,field:'vlan',from:m,to:want[0]}})}}
     if(n.kind==='zone'&&C.cidr(n.data?.subnet)){const want=C.cidr(n.data.subnet).text;for(const s of new Set(literal(n.labels.map(l=>l.text).join('\n')).match(CIDR_RE)||[])){const c=C.cidr(s);if(c&&c.text!==want){const l=labelWith(x=>x.includes(s));
       add('warning',n.id,`“${nm}”: the label shows ${s}, but the zone's subnet is ${want}.`,'mismatch',{sub:'subnet:'+s,fixes:[{id:'useData',label:`Show ${want}`},{id:'useLabel',label:`Set the subnet to ${s}`}],fix:{label:l?.id,field:'subnet',from:s,to:want}})}}}
-    if(n.kind==='edge'&&Shapes.speedMbps(n.data?.speed)){const want=Shapes.speedMbps(n.data.speed);for(const m of new Set(literal(n.labels.map(l=>l.text).join('\n')).match(SPEED_RE)||[])){const v=Shapes.speedMbps(m);if(v&&Math.abs(v-want)>want*1e-6){const l=labelWith(x=>x.includes(m));
+    if(n.kind==='edge'&&Shapes.speedMbps(n.data?.speed)){const want=speedsOf(n.data.speed);for(const m of new Set(literal(n.labels.map(l=>l.text).join('\n')).match(SPEED_RE)||[])){const v=Shapes.speedMbps(m);if(v&&!want.some(w=>Math.abs(v-w)<=w*1e-6)&&!(n.linkType==='wireless'&&/^(2\.4|[4-6])\s*G$/i.test(m.trim()))){const l=labelWith(x=>x.includes(m));
       add('warning',n.id,`The link ${edgeName(n,byId)}: the label says ${m.trim()}, but its speed is ${n.data.speed}.`,'mismatch',{sub:'speed:'+m.trim().toLowerCase(),fixes:[{id:'useData',label:`Show ${n.data.speed}`},{id:'useLabel',label:`Set the speed to ${m.trim()}`}],fix:{label:l?.id,field:'speed',from:m.trim(),to:n.data.speed}})}}}
     // {{field}} that shows nothing
     const fields=n.kind==='edge'?doc.linkFields||[]:n.kind==='zone'?C.ZONE_FIELDS||[]:doc.fields||[],asset=n.ref&&all.get(n.ref),seen=new Set();

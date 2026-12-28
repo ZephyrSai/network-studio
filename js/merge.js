@@ -63,16 +63,19 @@ function renumber(target,out,vlans,report){
     for(const v of vlans){v.subnet=fix(v.subnet);v.gateway=fix(v.gateway)}}
   report.subnets=moves.map(m=>[m.from.text,m.to.text])}
 // Devices whose address is already taken get the next free host address in the same subnet (zone or VLAN), skipping gateways.
-function readdress(target,out,vlans,report){const used=new Set(),subnets=[],ip=n=>C.ip2int(String(n.data?.ip??'').trim());
-  for(const p of target.pages)for(const n of p.items){if(n.kind==='node'&&n.data?.ip&&!out.includes(n)){const v=ip(n);if(v!=null)used.add(v)}if(n.kind==='zone'){const c=C.cidr(n.data?.subnet);if(c)subnets.push(c);const g=C.ip2int(n.data?.gateway);if(g!=null)used.add(g)}}
-  for(const v of target.vlans||[]){const c=C.cidr(v.subnet);if(c)subnets.push(c);const g=C.ip2int(v.gateway);if(g!=null&&!vlans.includes(v))used.add(g)}
-  for(const z of out)if(z.kind==='zone'){const c=C.cidr(z.data?.subnet);if(c)subnets.push(c)}
-  const clash=[];for(const n of out)if(n.kind==='node'&&n.data?.ip){const v=ip(n);if(v==null)continue;if(used.has(v))clash.push(n);else used.add(v)}
-  for(const n of clash){const v=ip(n),c=subnets.filter(s=>v>=s.first&&v<=s.last).sort((a,b)=>b.bits-a.bits)[0];if(!c)continue;const span=c.last-c.first+1;
-    for(let k=1;k<span;k++){const cand=c.first+((v-c.first+k)%span);if(!used.has(cand)){n.data.ip=C.int2ip(cand);used.add(cand);report.readdressed++;break}}}}
-// Device IPs already used in the drawing (left as they are; Check diagram lists them).
-function countClashes(target,out,report){const ips=new Set();for(const p of target.pages)for(const n of p.items)if(n.kind==='node'&&n.data?.ip)ips.add(String(n.data.ip).trim());
-  report.ipClashes=out.filter(n=>n.kind==='node'&&n.data?.ip&&ips.has(String(n.data.ip).trim())).length}
+function readdress(target,out,vlans,report,src){const used=new Set(),near=[],far=[],mine=new Set(out),both=n=>['ip','mgmtIp'].flatMap(k=>C.ipsIn(n.data?.[k]).map(ip=>({k,ip,v:C.ip2int(ip)}))),sub=(list,s)=>{const c=C.cidr(s);if(c)list.push(c)};
+  for(const p of target.pages)for(const n of p.items){if(n.kind==='node'&&!mine.has(n))for(const a of both(n))used.add(a.v);if(n.kind==='zone'){sub(near,n.data?.subnet);const g=C.ip2int(n.data?.gateway);if(g!=null)used.add(g)}}
+  for(const v of target.vlans||[]){sub(near,v.subnet);const g=C.ip2int(v.gateway);if(g!=null&&!vlans.includes(v))used.add(g)}
+  for(const z of out)if(z.kind==='zone')sub(near,z.data?.subnet);
+  // a management address often belongs to a subnet that is not part of what is inserted; its own drawing knows which
+  for(const p of src?.pages||[])for(const z of p.items)if(z.kind==='zone')sub(far,z.data?.subnet);for(const v of src?.vlans||[])sub(far,v.subnet);
+  const clash=[];for(const n of out)if(n.kind==='node'){const own=new Set();for(const a of both(n)){if(own.has(a.v))continue;own.add(a.v);if(used.has(a.v))clash.push({n,...a});else used.add(a.v)}}
+  const home=v=>{for(const list of[near,far]){const c=list.filter(s=>v>=s.first&&v<=s.last).sort((a,b)=>b.bits-a.bits)[0];if(c)return c}return null};
+  for(const{n,ip,v}of clash){const c=home(v);if(!c)continue;const span=c.last-c.first+1,was=new RegExp('(?<![\\d.])'+ip.replace(/\./g,'\\.')+'(?![\\d.])','g');
+    for(let k=1;k<span;k++){const cand=c.first+((v-c.first+k)%span);if(!used.has(cand)){for(const f of['ip','mgmtIp'])if(n.data[f])n.data[f]=String(n.data[f]).replace(was,C.int2ip(cand));used.add(cand);report.readdressed++;break}}}}
+// Devices whose addresses are already used in the drawing (left as they are; Check diagram lists them).
+function countClashes(target,out,report){const all=n=>[...C.ipsIn(n.data?.ip),...C.ipsIn(n.data?.mgmtIp)],ips=new Set();for(const p of target.pages)for(const n of p.items)if(n.kind==='node')for(const ip of all(n))ips.add(ip);
+  report.ipClashes=out.filter(n=>n.kind==='node'&&all(n).some(ip=>ips.has(ip))).length}
 
 function prefixNames(out,prefix,report){const names=new Map();
   for(const n of out)if((n.kind==='node'||n.kind==='zone')&&n.labels?.[0]){const t=n.labels[0].text;if(t&&!t.includes('{{')&&!t.startsWith(prefix)){names.set(t,prefix+t);n.labels[0].text=prefix+t;report.renamed++}}
@@ -85,7 +88,7 @@ function uniqueHosts(target,out,o,report){const taken=new Set(),map=new Map(),sl
     if(o.uniqueHosts!==false&&taken.has(v.toLowerCase())){let i=2;while(taken.has((v+'-'+i).toLowerCase()))i++;v=v+'-'+i}if(v!==h){map.set(h,v);n.data.hostname=v;report.hostnames++}taken.add(v.toLowerCase())}
   if(map.size)for(const n of out)if(n.data?.streamTo&&map.has(n.data.streamTo))n.data.streamTo=map.get(n.data.streamTo)}
 function newReport(){return{layers:[],vlans:[],fields:0,subnets:[],ipClashes:0,readdressed:0,renamed:0,hostnames:0}}
-function prepare(target,src,out,o,report){const vlans=mergeMeta(target,src,out,o,report);if(o.avoidClash!==false){renumber(target,out,vlans,report);readdress(target,out,vlans,report)}countClashes(target,out,report);if(o.prefix)prefixNames(out,o.prefix,report);uniqueHosts(target,out,o,report)}
+function prepare(target,src,out,o,report){const vlans=mergeMeta(target,src,out,o,report);if(o.avoidClash!==false){renumber(target,out,vlans,report);readdress(target,out,vlans,report,src)}countClashes(target,out,report);if(o.prefix)prefixNames(out,o.prefix,report);uniqueHosts(target,out,o,report)}
 
 // Copy a page or block of `src` onto `page` of `target`.
 // o: {page, block, place:'at'|'right'|'below', at:[x,y], anchor:'topleft'|'center' (for 'at'), legend:'auto'|'yes'|'no', layers:'keep'|'active', activeLayer,

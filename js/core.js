@@ -143,9 +143,19 @@ const int2ip=n=>[n>>>24,(n>>>16)&255,(n>>>8)&255,n&255].join('.');
 function cidr(s){const m=/^\s*([\d.]+)\s*\/\s*(\d{1,2})\s*$/.exec(String(s??''));if(!m)return null;const ip=ip2int(m[1]),bits=+m[2];if(ip==null||bits>32)return null;const mask=bits?(~0<<(32-bits))>>>0:0,net=(ip&mask)>>>0,bc=(net|(~mask>>>0))>>>0,size=2**(32-bits);return{ip,bits,mask,net,broadcast:bc,first:bits>=31?net:net+1,last:bits>=31?bc:bc-1,size,hosts:bits>=31?size:size-2,text:int2ip(net)+'/'+bits,maskText:int2ip(mask)}}
 const inCidr=(ip,c)=>((ip&c.mask)>>>0)===c.net;
 // All IPv4 addresses mentioned in a field value ("10.0.0.1/24, 10.0.1.1").
+// Numbers as people type or export them ("370 W", "4000 kbps", "3 months", "500 GB", "$1,200.50", "12,95 W") in the field's own unit; null when there is no number in it.
+const UNIT={power:u=>/^k/.test(u)?1000:1,bitrate:u=>/^k/.test(u)?.001:/^g/.test(u)?1000:/^b/.test(u)?1e-6:1,retention:u=>/^h/.test(u)?1/24:/^w/.test(u)?7:/^mo/.test(u)?30:/^y/.test(u)?365:1,storageTB:u=>/^p/.test(u)?1000:/^g/.test(u)?.001:/^m/.test(u)?1e-6:1,unitPrice:u=>u==='k'?1000:1};UNIT.poeBudget=UNIT.poeDraw=UNIT.power;
+function amount(key,v){if(typeof v==='number')return Number.isFinite(v)?v:null;let t=String(v??'').trim();if(!t)return null;if(Number.isFinite(+t))return+t;
+  t=t.replace(/802\.3\w*|\bclass\s*\d+/gi,' ').replace(/(\d)[\s'’](?=\d{3}(?!\d))/g,'$1');const c=t.lastIndexOf(','),d=t.lastIndexOf('.');
+  if(c>=0&&d>=0)t=c>d?t.replace(/\./g,'').replace(',','.'):t.replace(/,/g,'');else if(c>=0)t=/(?:^|\D)[1-9]\d{0,2}(?:,\d{3})+(?!\d)/.test(t)?t.replace(/,/g,''):t.replace(',','.');else if(/\d\.\d{3}\.\d{3}/.test(t))t=t.replace(/\./g,'');
+  const m=/(\d*\.?\d+)\s*([a-z]*)/i.exec(t);return m?+(+m[1]*(UNIT[key]?.(m[2].toLowerCase())??1)).toPrecision(12):null}
+// A name can stand for several devices: "Desk phones ×24", "Cameras x12", "24× IP phones". A size ("Video wall 3×2") is one.
+function countOf(n){for(const line of String(n?.labels?.[0]?.text??'').split('\n')){const s=line.trim(),m=/(?:^|[^\d\s])\s*×\s*(\d{1,4})\)?$/.exec(s)||/\d\s+[×x](\d{1,4})\)?$/.exec(s)||/(?:^|[^\d\s]\s+|\()x\s?(\d{1,4})\)?$/.exec(s)||/^(\d{1,4})\s?×\s*(?=\p{L})/u.exec(s)||/^(\d{1,4})\s?x\s+(?=\p{L})/u.exec(s);if(m&&+m[1]>0)return+m[1]}return 1}
+// Is this VLAN in a list such as "10, 20-29"?
+const vlanIn=(list,id)=>{id=+id;for(const m of String(list??'').matchAll(/(\d+)\s*[-–—]\s*(\d+)|(\d+)/g))if(m[3]!=null?+m[3]===id:id>=+m[1]&&id<=+m[2])return true;return false};
 const ipsIn=s=>(String(s??'').match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g)||[]).filter(x=>ip2int(x)!=null);
 function fillFields(s,lookup){return String(s??'').replace(/\{\{\s*([\w.]+)\s*\}\}/g,(m,k)=>{const v=lookup(k);return v==null?m:String(v)})}
 
-return{copy,uid,PX,FONT,MONO,PAPERS,KINDS,textWidth,textLines,labelMetrics,setResolver,setSampler,setGlyph,glyphBox,resolve:(o,l)=>resolveText(o,l),corners,bounds,box,inside,overlaps,center,move,scale,rotateVec,portPoint,portDir,localPoint,label,defaultPorts,node,edge,zone,text,page,newDoc,FIELDS,LINK_FIELDS,ZONE_FIELDS,SWITCHES,POE_LOADS,CAMERAS,RECORDERS,duplicate,splitEdge,dimensions,pageSize,IMAGE_RE,clean,plain,safeUrl,validate,migrate,ip2int,int2ip,cidr,inCidr,ipsIn,fillFields};
+return{copy,uid,PX,FONT,MONO,PAPERS,KINDS,textWidth,textLines,labelMetrics,setResolver,setSampler,setGlyph,glyphBox,resolve:(o,l)=>resolveText(o,l),corners,bounds,box,inside,overlaps,center,move,scale,rotateVec,portPoint,portDir,localPoint,label,defaultPorts,node,edge,zone,text,page,newDoc,FIELDS,LINK_FIELDS,ZONE_FIELDS,SWITCHES,POE_LOADS,CAMERAS,RECORDERS,duplicate,splitEdge,dimensions,pageSize,IMAGE_RE,clean,plain,safeUrl,validate,migrate,ip2int,int2ip,cidr,inCidr,ipsIn,amount,countOf,vlanIn,fillFields};
 })();
 if(typeof module!=='undefined')module.exports=Core;

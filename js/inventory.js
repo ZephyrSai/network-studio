@@ -21,10 +21,10 @@ function catalog(){const zone=(n,p)=>Analysis.zoneOf(n,p),cols=[
   return cols}
 // Columns that are unique per device make no sense when counting identical rows.
 const UNIQUE=new Set(['name','f:hostname','f:ip','f:mgmtIp','f:serial','f:mac','peers','links','rack','f:notes']);
-function build(cfg){const cat=catalog();let cols=cfg.cols.map(id=>cat.find(c=>c.id===id)).filter(Boolean);if(cfg.group==='bom'){cols=cols.filter(c=>!UNIQUE.has(c.id));if(!cols.length)cols=[cat.find(c=>c.id==='type')]}const rows=devicesIn(cfg.scope).map(({p,n})=>({n,p,vals:cols.map(c=>String(c.get(n,p)??''))}));
+function build(cfg){const cat=catalog();let cols=cfg.cols.map(id=>cat.find(c=>c.id===id)).filter(Boolean);if(cfg.group==='bom'){cols=cols.filter(c=>!UNIQUE.has(c.id));if(!cols.length)cols=[cat.find(c=>c.id==='type')]}const all=devicesIn(cfg.scope),rows=(cfg.group==='bom'?Analysis.billable(all):all).map(({p,n})=>({n,p,vals:cols.map(c=>String(c.get(n,p)??''))}));
   const q=(cfg.filter||'').toLowerCase().trim(),flt=q?rows.filter(r=>r.vals.some(v=>v.toLowerCase().includes(q))):rows,si=cols.findIndex(c=>c.id===cfg.sort);
   if(si>=0)flt.sort((a,b)=>a.vals[si].localeCompare(b.vals[si],undefined,{numeric:true}));
-  if(cfg.group==='bom'){const m=new Map();for(const r of flt){const k=r.vals.join('\u0001');if(!m.has(k))m.set(k,{vals:r.vals,qty:0});m.get(k).qty++}
+  if(cfg.group==='bom'){const m=new Map();for(const r of flt){const k=r.vals.join('\u0001');if(!m.has(k))m.set(k,{vals:r.vals,qty:0});m.get(k).qty+=C.countOf(r.n)}
     return{cols,columns:[...cols.map(c=>c.label),'Qty'],rows:[...m.values()].map(g=>[...g.vals,g.qty]),items:null}}
   return{cols,columns:cols.map(c=>c.label),rows:flt.map(r=>r.vals),items:flt}}
 const report=(cfg,b=build(cfg))=>({title:cfg.group==='bom'?'Inventory (counted)':'Inventory',columns:b.columns,rows:b.rows});

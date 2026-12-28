@@ -51,15 +51,15 @@ function removeCheck(doc,id){const r=ensure(doc);r.checklist=r.checklist.filter(
 // ---------- comparison with the previous review ----------
 const tracked=n=>!['revcloud','revdelta'].includes(n.type)&&n.kind!=='legend'&&!n.revTable&&n.pin!=='frame';
 const plainName=n=>String(n.labels?.[0]?.text||n.data?.hostname||n.type||n.kind||'');
-function snapshot(doc,nameOf=plainName){const items={},boxes={};for(const p of doc.pages)for(const n of p.items){if(!tracked(n))continue;items[n.id]=Revisions.fingerprint(n);const b=C.bounds([n]);
-  boxes[n.id]={page:p.id,box:[b.x,b.y,b.w,b.h].map(v=>Math.round(v*10)/10),name:String(nameOf(n)||'').split('\n')[0].slice(0,80),kind:n.kind}}return{items,boxes}}
+function snapshot(doc,nameOf=plainName){const items={},boxes={};for(const[n,f,p]of Revisions.prints(doc)){items[n.id]=f;const b=C.bounds([n]);
+  boxes[n.id]={page:p.id,box:[b.x,b.y,b.w,b.h].map(v=>Math.round(v*10)/10),name:String(nameOf(n)||'').split('\n')[0].slice(0,80),kind:n.kind}}return{v:2,items,boxes}}
 function complete(doc,{by='',issues=[],nameOf}={}){const r=ensure(doc),open=issues.filter(i=>i.status==='open');
   r.history.push({at:now(),by,openComments:r.comments.filter(c=>c.status==='open').length,openFindings:open.length,checked:r.checklist.filter(x=>x.state==='ok').length});
   r.baseline={at:now(),by,...snapshot(doc,nameOf),findings:open.map(i=>({key:i.key,message:i.message,severity:i.severity,cat:i.cat}))};return r.baseline}
 // What changed since the last completed review; before the first one, since the last issued revision.
 function changes(doc){const base=doc.review?.baseline;
   if(!base){const rb=doc.revBaseline;if(!rb?.items)return{known:false,added:[],modified:[],removed:[],count:0,since:null};const ch=Revisions.changes(doc);return{...ch,removed:ch.removed.map(id=>({id})),since:{kind:'revision',rev:rb.rev,at:rb.at}}}
-  const seen=new Set(),added=[],modified=[];for(const p of doc.pages)for(const n of p.items){if(!tracked(n))continue;seen.add(n.id);const f=base.items[n.id];if(f==null)added.push(n.id);else if(f!==Revisions.fingerprint(n))modified.push(n.id)}
+  const seen=new Set(),added=[],modified=[];for(const[n,now]of Revisions.prints(doc,base.v||1)){seen.add(n.id);const f=base.items[n.id];if(f==null)added.push(n.id);else if(f!==now)modified.push(n.id)}
   const removed=Object.keys(base.items).filter(id=>!seen.has(id)).map(id=>({id,...(base.boxes?.[id]||{})}));
   return{known:true,added,modified,removed,count:added.length+modified.length+removed.length,since:{kind:'review',at:base.at,by:base.by}}}
 
