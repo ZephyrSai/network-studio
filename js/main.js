@@ -30,6 +30,7 @@ function wire(){
   // global clicks: actions, modes, palette, tabs
   document.addEventListener('click',e=>{
     const t=e.target;
+    const ps=t.closest('[data-present-step]');if(ps){presentStep(+ps.dataset.presentStep);return}
     const a=t.closest('[data-action]');if(a&&!a.disabled){hideMenus();actions[a.dataset.action]?.();return}
     const rg=t.closest('[data-rgroup]');if(rg){openRibbonGroup(rg);return}
     const m=t.closest('[data-mode]');if(m){hideMenus();setMode(m.dataset.mode);return}
@@ -109,7 +110,7 @@ function wire(){
   const editingText=()=>['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||document.activeElement?.isContentEditable;
   document.addEventListener('copy',e=>{if(editingText())return;const j=copySelection();if(j){e.clipboardData.setData('text/plain',j);e.preventDefault();notify('Copied '+S.clipboard.length+' item(s).',1200)}});
   document.addEventListener('cut',e=>{if(editingText())return;const j=copySelection();if(j){e.clipboardData.setData('text/plain',j);e.preventDefault();erase()}});
-  document.addEventListener('paste',e=>{if(editingText())return;const dt=e.clipboardData;if(!dt)return;const img=[...dt.items].find(i=>i.type.startsWith('image/'));if(img){e.preventDefault();importImage(img.getAsFile(),S.cursor);return}const txt=dt.getData('text/plain');if(txt){try{const d=JSON.parse(txt);if(d.portClipboard){e.preventDefault();carryStencils(d.stencils);pasteItems(d.items);return}if(d.version&&d.pages){e.preventDefault();loadDocument(C.migrate(d));return}}catch{}if(/^(name|hostname|device)[,;\t]/i.test(txt.trim())){e.preventDefault();openImportDialog({devices:txt});return}if(/Device[ -]ID|System Name:/i.test(txt)){e.preventDefault();openImportDialog({tab:'cdp'});setTimeout(()=>{$('cdpText').value=txt},50);return}e.preventDefault();const at=S.cursor||centerOfView();const t=mutate(()=>{const n=C.text(txt.slice(0,2000),grid(at[0]),grid(at[1]),300,60,13);n.labels[0].wrapWidth=280;n.layer=S.activeLayer;items().push(n);select([n.id]);return n});return}if(S.clipboard.length){e.preventDefault();pasteItems(S.clipboard)}});
+  document.addEventListener('paste',e=>{if(editingText())return;const dt=e.clipboardData;if(!dt)return;const img=[...dt.items].find(i=>i.type.startsWith('image/'));if(img){e.preventDefault();importImage(img.getAsFile(),S.cursor);return}const txt=dt.getData('text/plain');if(txt){try{const d=JSON.parse(txt);if(d.portClipboard){e.preventDefault();pasteForeign(d);return}if(d.version&&d.pages){e.preventDefault();loadDocument(C.migrate(d));return}}catch{}if(/^(name|hostname|device)[,;\t]/i.test(txt.trim())){e.preventDefault();openImportDialog({devices:txt});return}if(/Device[ -]ID|System Name:/i.test(txt)){e.preventDefault();openImportDialog({tab:'cdp'});setTimeout(()=>{$('cdpText').value=txt},50);return}e.preventDefault();const at=S.cursor||centerOfView();const t=mutate(()=>{const n=C.text(txt.slice(0,2000),grid(at[0]),grid(at[1]),300,60,13);n.labels[0].wrapWidth=280;n.layer=S.activeLayer;items().push(n);select([n.id]);return n});return}if(S.clipboard.length){e.preventDefault();pasteItems(S.clipboard)}});
   // files
   $('fileInput').addEventListener('change',async e=>{const f=e.target.files[0];if(f)await handleFile(f);e.target.value=''});
   $('imageInput').addEventListener('change',e=>{const f=e.target.files[0];if(f)importImage(f);e.target.value=''});

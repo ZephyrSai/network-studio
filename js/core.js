@@ -71,6 +71,25 @@ function splitEdge(e,index){return[e.points.slice(0,index+1),e.points.slice(inde
 function dimensions(p){const a=p.paper==='Custom'?[p.customW,p.customH]:PAPERS[p.paper]||PAPERS.A4;return p.paper==='Custom'?a:p.orientation==='landscape'?[Math.max(...a),Math.min(...a)]:[Math.min(...a),Math.max(...a)]}
 function pageSize(p){const[w,h]=dimensions(p);return{w:w*PX,h:h*PX}}
 
+// ---------- drawings from outside ----------
+// A drawing can come from a link, a file or the clipboard, so nothing in it is trusted. Names, notes and data are shown as text and stay as they are. The parts the app builds
+// itself from (ids, types, colours, styles) end up in markup, so they lose the characters markup is made of, the same way everywhere, so what they refer to still matches.
+const STRUCT=new Set(['id','node','port','layer','group','target','background','ref','type','kind','display','routing','curve','startMarker','endMarker','linkType','stroke','fill','color','bgColor','headerFill','bg','dash','font','align','style','pin','paper','minPaper','tilePaper','orientation','printSizing','theme','key','scope','colorBy','jumpStyle','stack','view']);
+const NUMERIC=new Set(['customW','customH','minW','minH','tileScale','strokeWidth','opacity','rx','rowH','size','wrapWidth','jumpSize','units','maxRows','defaultBitrate']);
+const plain=s=>s.replace(/[<>"'`&\\\u0000-\u001f]/g,'');
+// Links may go anywhere a browser would follow them (https, mailto, ssh, a page of this drawing), but never run anything.
+const safeUrl=u=>typeof u==='string'&&!/^(javascript|data|vbscript|blob|filesystem|about):/i.test(u.replace(/[\u0000-\u0020\u007f-\u00a0]/g,''));
+function cleanPart(o){if(!o||typeof o!=='object')return;if(Array.isArray(o)){o.forEach(cleanPart);return}
+  for(const k of Object.keys(o)){const v=o[k];if(k==='data'||k==='image'||k==='rows')continue;
+    if(NUMERIC.has(k)){if(v!=null&&typeof v!=='number'){const x=typeof v==='string'&&v.trim()?Number(v):NaN;if(Number.isFinite(x))o[k]=x;else if(typeof v!=='object')delete o[k]}}
+    else if(k==='cols'&&Array.isArray(v))o[k]=v.map(c=>+c>0?+c:100);
+    else if(k==='url'){if(!safeUrl(v))delete o[k]}
+    else if(typeof v==='string'){if(STRUCT.has(k))o[k]=plain(v)}
+    else if(STRUCT.has(k)&&Array.isArray(v))o[k]=v.map(x=>typeof x==='string'?plain(x):x);
+    else cleanPart(v)}}
+function clean(d){for(const k of['pages','layers','fields','linkFields','vlans','typeStyles','linkStyles','display'])cleanPart(d[k]);if(typeof d.theme==='string')d.theme=plain(d.theme);
+  for(const map of Object.values(d.display?.colorMap||{}))if(map&&typeof map==='object')for(const k of Object.keys(map))map[k]=plain(String(map[k]));return d}
+
 // ---------- validation and migration ----------
 const finite=x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<1e7;
 const IMAGE_RE=/^data:image\/(png|jpeg|bmp|webp|gif|svg\+xml);base64,/i;
@@ -81,6 +100,7 @@ function validRackFrom(f){const bad=()=>{throw Error('Invalid rack unit data.')}
   if(f.ports!=null&&!(Array.isArray(f.ports)&&f.ports.every(q=>finite(q?.x)&&finite(q?.y)&&q.id)))bad()}
 function validate(d){
   if(!d||d.version!==3||!Array.isArray(d.pages)||!d.pages.length)throw Error('This is not a Port v3 drawing.');
+  clean(d);
   const ids=new Set();
   for(const p of d.pages){
     if(!p.id||!Array.isArray(p.items)||!(p.paper in PAPERS||p.paper==='Custom')||!['landscape','portrait'].includes(p.orientation)||!finite(p.margin)||p.margin<0||p.margin>60)throw Error('Invalid page data.');
@@ -123,6 +143,6 @@ const inCidr=(ip,c)=>((ip&c.mask)>>>0)===c.net;
 const ipsIn=s=>(String(s??'').match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g)||[]).filter(x=>ip2int(x)!=null);
 function fillFields(s,lookup){return String(s??'').replace(/\{\{\s*([\w.]+)\s*\}\}/g,(m,k)=>{const v=lookup(k);return v==null?m:String(v)})}
 
-return{copy,uid,PX,FONT,MONO,PAPERS,KINDS,textWidth,textLines,labelMetrics,setResolver,setSampler,setGlyph,glyphBox,resolve:(o,l)=>resolveText(o,l),corners,bounds,box,inside,overlaps,center,move,scale,rotateVec,portPoint,portDir,localPoint,label,defaultPorts,node,edge,zone,text,page,newDoc,FIELDS,LINK_FIELDS,ZONE_FIELDS,SWITCHES,POE_LOADS,CAMERAS,RECORDERS,duplicate,splitEdge,dimensions,pageSize,IMAGE_RE,validate,migrate,ip2int,int2ip,cidr,inCidr,ipsIn,fillFields};
+return{copy,uid,PX,FONT,MONO,PAPERS,KINDS,textWidth,textLines,labelMetrics,setResolver,setSampler,setGlyph,glyphBox,resolve:(o,l)=>resolveText(o,l),corners,bounds,box,inside,overlaps,center,move,scale,rotateVec,portPoint,portDir,localPoint,label,defaultPorts,node,edge,zone,text,page,newDoc,FIELDS,LINK_FIELDS,ZONE_FIELDS,SWITCHES,POE_LOADS,CAMERAS,RECORDERS,duplicate,splitEdge,dimensions,pageSize,IMAGE_RE,clean,safeUrl,validate,migrate,ip2int,int2ip,cidr,inCidr,ipsIn,fillFields};
 })();
 if(typeof module!=='undefined')module.exports=Core;

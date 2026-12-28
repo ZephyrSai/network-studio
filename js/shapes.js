@@ -229,6 +229,8 @@ function make(type,x,y,name){
 
 // Markup of a stencil wrapped for a display mode, as a standalone <svg> string (palette, legend, previews).
 function iconSvg(type,{display='symbol',accent='#2f5ea8',fill='#ffffff',size=40,live=false}={}){
+  // colours come from the drawing and go into markup here: nothing in them may end the attribute
+  accent=String(accent).replace(/[<>"'&]/g,'');fill=String(fill).replace(/[<>"'&]/g,'');
   const s=ST().shapes[type];
   if(basic[type]){const b=basic[type],k=Math.min(36/b.w,28/b.h),w=b.w*k,h=b.h*k;return`<svg viewBox="-2 -2 ${f(w+4)} ${f(h+4)}" width="${size}" height="${size*.8}">${b.paths(w,h).map(p=>`<path d="${p.d}" fill="${p.open?'none':b.fill==='none'?'none':'#fff'}" stroke="${accent}" stroke-width="1.5"/>`).join('')}</svg>`}
   if(type==='rack'||/^rack\d+$/.test(type))return`<svg viewBox="0 0 40 40" width="${size}" height="${size*.8}"><rect x="10" y="2" width="20" height="36" rx="2" fill="#fff" stroke="${accent}" stroke-width="1.6"/><path d="M13 8h14M13 13h14M13 18h14M13 23h14M13 28h14M13 33h14" stroke="${accent}" stroke-width="1.2" stroke-opacity=".6"/></svg>`;

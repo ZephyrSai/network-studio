@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- Only the app's own script files may run: markup that got in through a drawing could not start anything. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://api.iconify.design; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Port Network Studio</title>
 <meta name="description" content="Browser-based network diagram studio: Visio-style editing, network stencils, shape data, auto-routing, IP/VLAN planning, CCTV & PoE analysis, Visio and draw.io export.">
@@ -51,7 +53,7 @@
     <div id="toast" hidden role="status"></div>
     <textarea id="inlineText" hidden aria-label="Edit text"></textarea>
     <div id="minimap" title="Overview — click or drag to navigate"><button class="miniClose" data-action="toggle_minimap" title="Hide overview (View ▸ Overview)">×</button><svg id="miniSvg" preserveAspectRatio="xMidYMid meet"><g id="miniScene"></g><rect id="miniView" fill="#376be522" stroke="#376be5"></rect></svg></div>
-    <div class="presentBar"><button onclick="presentStep(-1)">◀</button><span id="presentPage"></span><button onclick="presentStep(1)">▶</button><button data-action="present">Exit</button></div>
+    <div class="presentBar"><button data-present-step="-1">◀</button><span id="presentPage"></span><button data-present-step="1">▶</button><button data-action="present">Exit</button></div>
   </main>
   <aside class="right" id="rightPanel">
     <div class="inspHead"><h2 id="inspectorTitle">Page</h2><div id="inspectorTabs" class="itabs"></div></div>
@@ -84,10 +86,10 @@
 <dialog id="dlg"></dialog>
 <noscript>Port Network Studio needs JavaScript.</noscript>
 
-<script src="js/core.js?v=7865b0db"></script>
+<script src="js/core.js?v=82b796cf"></script>
 <script src="js/stencils.js?v=51c82413"></script>
 <script src="js/packs/extended.js?v=05ccca0c"></script>
-<script src="js/shapes.js?v=c82cbb5a"></script>
+<script src="js/shapes.js?v=65c3f4f9"></script>
 <script src="js/icons.js?v=44181bc6"></script>
 <script src="js/router.js?v=0c90e0a3"></script>
 <script src="js/layout.js?v=51056f31"></script>
@@ -111,15 +113,15 @@
 <script src="js/render.js?v=e0d568c5"></script>
 <script src="js/raster.js?v=12ec66ad"></script>
 <script src="js/analysis.js?v=765406f3"></script>
-<script src="js/io.js?v=552fc255"></script>
+<script src="js/io.js?v=732907fc"></script>
 <script src="js/packs.js?v=7f71c51b"></script>
 <script src="js/shapekit.js?v=f643d38a"></script>
 <script src="js/builder.js?v=76018933"></script>
 <script src="js/templates.js?v=6669f418"></script>
-<script src="js/app.js?v=1e03bae6"></script>
+<script src="js/app.js?v=01a920fe"></script>
 <script src="js/inspector.js?v=dc9a1872"></script>
-<script src="js/actions.js?v=673beb84"></script>
-<script src="js/panels.js?v=5af4b5f9"></script>
+<script src="js/actions.js?v=245beea4"></script>
+<script src="js/panels.js?v=0055b876"></script>
 <script src="js/workspace.js?v=d238863c"></script>
 <script src="js/tplpanel.js?v=20a3c26f"></script>
 <script src="js/quick.js?v=53f2cc39"></script>
@@ -130,6 +132,6 @@
 <script src="js/reviewui.js?v=1621cfbe"></script>
 <script src="js/search.js?v=ecf940b3"></script>
 <script src="js/tour.js?v=b00c28ec"></script>
-<script src="js/main.js?v=1e8fde1f"></script>
+<script src="js/main.js?v=e8041f31"></script>
 </body>
 </html>
