@@ -59,7 +59,7 @@ function zone(name,x,y,w,h,fill='#eef4fb',stroke='#9fb4ce'){const l=label(name,x
 function text(t,x,y,w=240,h=60,size=13){const l=label(t,x+10,y+size+8,size);l.align='start';return{id:uid(),kind:'text',x,y,w,h,labels:[l]}}
 function page(name='Page 1'){return{id:uid(),name,paper:'A3',orientation:'landscape',margin:10,printSizing:'fit',customW:420,customH:297,bg:'#ffffff',background:null,isBackground:false,guideLines:[],items:[]}}
 // Device fields. `scope` limits a field to stencil ids (empty = every device).
-const SWITCHES=['switch','l3switch','industrialswitch','poe','rk-switch'],POE_LOADS=['camera','domecamera','ptzcamera','anpr','thermal','wap','ipphone','accesscontrol','intercom','sensor','iotgateway','display','thinclient'],CAMERAS=['camera','domecamera','ptzcamera','anpr','thermal'],RECORDERS=['nvr','storage','nas','rk-nvr','rk-storage'];
+const SWITCHES=['switch','l3switch','industrialswitch','poe','rk-switch','rk-switch24','x-network-l2-switch'],POE_LOADS=['camera','domecamera','ptzcamera','anpr','thermal','wap','ipphone','accesscontrol','intercom','sensor','iotgateway','display','thinclient','x-iot-buildings-video-camera'],CAMERAS=['camera','domecamera','ptzcamera','anpr','thermal','x-iot-buildings-video-camera'],RECORDERS=['nvr','storage','nas','rk-nvr','rk-storage'];
 const FIELDS=[{key:'hostname',label:'Hostname'},{key:'ip',label:'IP address'},{key:'mgmtIp',label:'Management IP'},{key:'vlan',label:'VLAN'},{key:'model',label:'Model'},{key:'vendor',label:'Vendor'},{key:'serial',label:'Serial no.'},{key:'os',label:'OS / firmware'},{key:'location',label:'Location'},{key:'status',label:'Status',options:['Existing','New','Planned','To remove','Spare']},{key:'owner',label:'Owner'},{key:'power',label:'Power draw (W)',type:'number'},{key:'poeBudget',label:'PoE budget (W)',type:'number',scope:SWITCHES},{key:'poeDraw',label:'PoE draw (W)',type:'number',scope:POE_LOADS},{key:'bitrate',label:'Stream bitrate (Mbps)',type:'number',scope:CAMERAS},{key:'retention',label:'Retention (days)',type:'number',scope:RECORDERS},{key:'storageTB',label:'Usable storage (TB)',type:'number',scope:RECORDERS},{key:'unitPrice',label:'Unit price',type:'number'},{key:'notes',label:'Notes',multiline:true}];
 const LINK_FIELDS=[{key:'speed',label:'Speed'},{key:'media',label:'Media'},{key:'vlans',label:'VLANs'},{key:'cableId',label:'Cable ID'},{key:'circuit',label:'Circuit ID'},{key:'provider',label:'Provider'},{key:'notes',label:'Notes',multiline:true}];
 const ZONE_FIELDS=[{key:'subnet',label:'Subnet (CIDR)'},{key:'vlan',label:'VLAN ID'},{key:'gateway',label:'Gateway'},{key:'security',label:'Security level'},{key:'notes',label:'Notes',multiline:true}];
@@ -81,13 +81,16 @@ const plain=s=>s.replace(/[<>"'`&\\\u0000-\u001f]/g,'');
 const safeUrl=u=>typeof u==='string'&&!/^(javascript|data|vbscript|blob|filesystem|about):/i.test(u.replace(/[\u0000-\u0020\u007f-\u00a0]/g,''));
 function cleanPart(o){if(!o||typeof o!=='object')return;if(Array.isArray(o)){o.forEach(cleanPart);return}
   for(const k of Object.keys(o)){const v=o[k];if(k==='data'||k==='image'||k==='rows')continue;
-    if(NUMERIC.has(k)){if(v!=null&&typeof v!=='number'){const x=typeof v==='string'&&v.trim()?Number(v):NaN;if(Number.isFinite(x))o[k]=x;else if(typeof v!=='object')delete o[k]}}
+    if(NUMERIC.has(k)){if(v!=null&&typeof v!=='number'){const x=typeof v==='string'&&v.trim()?Number(v):NaN;if(Number.isFinite(x))o[k]=x;else delete o[k]}}
     else if(k==='cols'&&Array.isArray(v))o[k]=v.map(c=>+c>0?+c:100);
     else if(k==='url'){if(!safeUrl(v))delete o[k]}
-    else if(typeof v==='string'){if(STRUCT.has(k))o[k]=plain(v)}
-    else if(STRUCT.has(k)&&Array.isArray(v))o[k]=v.map(x=>typeof x==='string'?plain(x):x);
+    // one of these is a word, or a flat list of words, never something nested
+    else if(STRUCT.has(k)){if(typeof v==='string')o[k]=plain(v);else if(Array.isArray(v))o[k]=v.filter(x=>typeof x==='string'||typeof x==='number').map(x=>plain(String(x)));else if(v&&typeof v==='object')delete o[k]}
     else cleanPart(v)}}
-function clean(d){for(const k of['pages','layers','fields','linkFields','vlans','typeStyles','linkStyles','display'])cleanPart(d[k]);if(typeof d.theme==='string')d.theme=plain(d.theme);
+// Comments, checklist and past reviews: what they say is text, what they are is not.
+const REVIEW=['id','n','status','state','cat','severity','openComments','openFindings','checked'];
+function cleanReview(r){if(!r||typeof r!=='object')return;for(const list of Object.values(r))if(Array.isArray(list))for(const x of list)if(x&&typeof x==='object')for(const k of REVIEW){if(typeof x[k]==='string')x[k]=plain(x[k]);else if(x[k]&&typeof x[k]==='object')delete x[k]}}
+function clean(d){cleanReview(d.review);for(const k of['pages','layers','fields','linkFields','vlans','typeStyles','linkStyles','display'])cleanPart(d[k]);if(typeof d.theme==='string')d.theme=plain(d.theme);
   for(const map of Object.values(d.display?.colorMap||{}))if(map&&typeof map==='object')for(const k of Object.keys(map))map[k]=plain(String(map[k]));return d}
 
 // ---------- validation and migration ----------
@@ -117,7 +120,7 @@ function validate(d){
     }
   }
   d.meta??={};d.layers=Array.isArray(d.layers)&&d.layers.length?d.layers:newDoc().layers;d.fields??=copy(FIELDS);d.linkFields??=copy(LINK_FIELDS);d.display??={fields:[],colorBy:'',showIfLabels:true};d.vlans??=[];
-  for(const f of FIELDS)if(!d.fields.some(x=>x.key===f.key))d.fields.push(copy(f));
+  for(const f of FIELDS){const own=d.fields.find(x=>x.key===f.key);if(!own)d.fields.push(copy(f));else if(f.scope&&Array.isArray(own.scope))for(const t of f.scope)if(!own.scope.includes(t))own.scope.push(t)}
   return d}
 // Port v1 (nodes/edges) → v2 → v3. v2 drawings from the original Network Architecture Studio open unchanged.
 function migrate(d){
@@ -143,6 +146,6 @@ const inCidr=(ip,c)=>((ip&c.mask)>>>0)===c.net;
 const ipsIn=s=>(String(s??'').match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g)||[]).filter(x=>ip2int(x)!=null);
 function fillFields(s,lookup){return String(s??'').replace(/\{\{\s*([\w.]+)\s*\}\}/g,(m,k)=>{const v=lookup(k);return v==null?m:String(v)})}
 
-return{copy,uid,PX,FONT,MONO,PAPERS,KINDS,textWidth,textLines,labelMetrics,setResolver,setSampler,setGlyph,glyphBox,resolve:(o,l)=>resolveText(o,l),corners,bounds,box,inside,overlaps,center,move,scale,rotateVec,portPoint,portDir,localPoint,label,defaultPorts,node,edge,zone,text,page,newDoc,FIELDS,LINK_FIELDS,ZONE_FIELDS,SWITCHES,POE_LOADS,CAMERAS,RECORDERS,duplicate,splitEdge,dimensions,pageSize,IMAGE_RE,clean,safeUrl,validate,migrate,ip2int,int2ip,cidr,inCidr,ipsIn,fillFields};
+return{copy,uid,PX,FONT,MONO,PAPERS,KINDS,textWidth,textLines,labelMetrics,setResolver,setSampler,setGlyph,glyphBox,resolve:(o,l)=>resolveText(o,l),corners,bounds,box,inside,overlaps,center,move,scale,rotateVec,portPoint,portDir,localPoint,label,defaultPorts,node,edge,zone,text,page,newDoc,FIELDS,LINK_FIELDS,ZONE_FIELDS,SWITCHES,POE_LOADS,CAMERAS,RECORDERS,duplicate,splitEdge,dimensions,pageSize,IMAGE_RE,clean,plain,safeUrl,validate,migrate,ip2int,int2ip,cidr,inCidr,ipsIn,fillFields};
 })();
 if(typeof module!=='undefined')module.exports=Core;

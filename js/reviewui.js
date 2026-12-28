@@ -146,7 +146,7 @@ function onClick(e){const t=e.target,b=t.closest('button');
     if(ca==='cancel'){ui.editing=ui.replying=null;draw(true);return}
     if(ca==='sendReply'){const v=$('rvReply').value;ui.replying=null;if(v.trim())edit(()=>Review.reply(S.doc,c.id,v,me()));draw(true);return}
     if(ca==='saveEdit'){const v=$('rvEdit').value;ui.editing=null;if(v.trim())edit(()=>Review.editComment(S.doc,c.id,v));draw(true);return}
-    if(ca==='delete'){if(!confirm(`Delete comment #${c.n}?`))return;edit(()=>Review.removeComment(S.doc,c.id));draw(true);render('overlay');return}
+    if(ca==='delete'){askYes('Its replies go with it.',{title:`Delete comment #${c.n}?`,ok:'Delete',danger:true}).then(y=>{if(!y)return;edit(()=>Review.removeComment(S.doc,c.id));draw(true);render('overlay')});return}
     if(!b&&!t.closest('textarea'))goComment(c);return}
   // checklist
   const ck=t.closest('[data-ck]');if(ck){const id=ck.dataset.ck;if(b?.dataset.ckState!==undefined){edit(()=>Review.setCheck(S.doc,id,{state:b.dataset.ckState},me()));draw(true);return}

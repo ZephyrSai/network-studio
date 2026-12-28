@@ -9,7 +9,7 @@
 <meta name="description" content="Browser-based network diagram studio: Visio-style editing, network stencils, shape data, auto-routing, IP/VLAN planning, CCTV & PoE analysis, Visio and draw.io export.">
 <meta name="theme-color" content="#376be5">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23376be5'/%3E%3Cpath d='M9 10h6v5H9zM17 17h6v5h-6zM12 15v4.5h5' fill='none' stroke='white' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/app.css?v=d8ca4b5d">
+<link rel="stylesheet" href="css/app.css?v=e41c1855">
 <style id="printRules"></style>
 </head>
 <body>
@@ -84,12 +84,13 @@
 <input id="folderInput" type="file" webkitdirectory multiple hidden>
 <div id="printPreview" hidden><div class="previewbar"><strong>Print preview</strong><span id="printWarning" class="muted"></span><div class="spacer"></div><button data-action="closePrint">Back to drawing</button><button data-action="printNow" class="primary">Print / Save as PDF</button></div><div id="printPages"></div></div>
 <dialog id="dlg"></dialog>
+<dialog id="ask" class="ask" aria-label="Question"></dialog>
 <noscript>Port Network Studio needs JavaScript.</noscript>
 
-<script src="js/core.js?v=82b796cf"></script>
+<script src="js/core.js?v=2e603e6c"></script>
 <script src="js/stencils.js?v=51c82413"></script>
 <script src="js/packs/extended.js?v=05ccca0c"></script>
-<script src="js/shapes.js?v=65c3f4f9"></script>
+<script src="js/shapes.js?v=d594ac3a"></script>
 <script src="js/icons.js?v=44181bc6"></script>
 <script src="js/router.js?v=0c90e0a3"></script>
 <script src="js/layout.js?v=51056f31"></script>
@@ -98,7 +99,7 @@
 <script src="js/merge.js?v=5c93b5a8"></script>
 <script src="js/scale.js?v=39784bcb"></script>
 <script src="js/ports.js?v=80e5353e"></script>
-<script src="js/racks.js?v=775d1b85"></script>
+<script src="js/racks.js?v=0fe2868f"></script>
 <script src="js/racksheet.js?v=e667ef41"></script>
 <script src="js/revisions.js?v=3ef91001"></script>
 <script src="js/joinlines.js?v=65db7d5d"></script>
@@ -109,29 +110,30 @@
 <script src="js/emf.js?v=e5a168bd"></script>
 <script src="js/vsdbin.js?v=b087f102"></script>
 <script src="js/xlsx.js?v=d91eeb2a"></script>
-<script src="js/visio.js?v=04ea4170"></script>
+<script src="js/visio.js?v=c226068e"></script>
 <script src="js/render.js?v=e0d568c5"></script>
 <script src="js/raster.js?v=12ec66ad"></script>
 <script src="js/analysis.js?v=765406f3"></script>
-<script src="js/io.js?v=732907fc"></script>
-<script src="js/packs.js?v=7f71c51b"></script>
-<script src="js/shapekit.js?v=f643d38a"></script>
+<script src="js/io.js?v=6eb78a1e"></script>
+<script src="js/packs.js?v=ff130a20"></script>
+<script src="js/shapekit.js?v=a743b8cd"></script>
 <script src="js/builder.js?v=76018933"></script>
 <script src="js/templates.js?v=6669f418"></script>
-<script src="js/app.js?v=01a920fe"></script>
-<script src="js/inspector.js?v=dc9a1872"></script>
-<script src="js/actions.js?v=245beea4"></script>
-<script src="js/panels.js?v=0055b876"></script>
-<script src="js/workspace.js?v=d238863c"></script>
-<script src="js/tplpanel.js?v=20a3c26f"></script>
-<script src="js/quick.js?v=53f2cc39"></script>
-<script src="js/rackui.js?v=2f126a4a"></script>
+<script src="js/ask.js?v=664c85a8"></script>
+<script src="js/app.js?v=83777108"></script>
+<script src="js/inspector.js?v=59de8f57"></script>
+<script src="js/actions.js?v=07f5ca90"></script>
+<script src="js/panels.js?v=586c1942"></script>
+<script src="js/workspace.js?v=60c6fb85"></script>
+<script src="js/tplpanel.js?v=846feff0"></script>
+<script src="js/quick.js?v=ded586b1"></script>
+<script src="js/rackui.js?v=2f970267"></script>
 <script src="js/changeshape.js?v=f9d2f78b"></script>
-<script src="js/inventory.js?v=38148959"></script>
+<script src="js/inventory.js?v=ae6fe60c"></script>
 <script src="js/select.js?v=95d243ce"></script>
-<script src="js/reviewui.js?v=1621cfbe"></script>
+<script src="js/reviewui.js?v=b031841a"></script>
 <script src="js/search.js?v=ecf940b3"></script>
 <script src="js/tour.js?v=b00c28ec"></script>
-<script src="js/main.js?v=e8041f31"></script>
+<script src="js/main.js?v=fb23159b"></script>
 </body>
 </html>

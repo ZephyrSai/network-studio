@@ -10,7 +10,9 @@ const C=Core;
 // ---------- history ----------
 let autosaveTimer=null;
 // The shapes a drawing embeds are the bulk of it, and never change with an edit: each undo step would otherwise hold its own megabytes.
-function snapshot(){const{stencils,...doc}=S.doc;return JSON.stringify({doc,pageIndex:S.pageIndex})}
+// Each step also says which drawing it is, and the file that drawing is saved to: undoing past the opening of another one must not save the first over the second.
+const fileOf=new Map();
+function snapshot(){const{stencils,...doc}=S.doc;fileOf.set(S.docId,S.fileHandle||null);return JSON.stringify({doc,pageIndex:S.pageIndex,docId:S.docId})}
 const HISTORY_MAX=96e6;
 function remember(){S.history.push(snapshot());let total=0;for(const h of S.history)total+=h.length;while(S.history.length>1&&(S.history.length>150||total>HISTORY_MAX)){total-=S.history.shift().length;if(S.reviewFloor>0)S.reviewFloor--}S.future=[]}
 function changed(){const r=Constraints.sync(pg(),S.doc);if(r?.shift){S.view.x+=r.shift[0];S.view.y+=r.shift[1]}if(r?.resized&&!S.quietResize)notify(`Page resized to ${pg().paper==='Custom'?pg().customW+' × '+pg().customH+' mm':pg().paper+' '+pg().orientation} to fit the drawing (Page ▸ Auto-size).`,2600);S.dirty=true;S.doc.meta.modified=new Date().toISOString();setSaveState('Unsaved changes');scheduleCheck();Quick.revInfo();clearTimeout(autosaveTimer);autosaveTimer=setTimeout(autosaveIdle,900)}
@@ -24,7 +26,7 @@ let checkTimer=null;
 let checkCost=0;
 function scheduleCheck(){clearTimeout(checkTimer);if(!S.prefs.liveCheck){const b=$('issueCount');if(b)b.hidden=true;if(!S.side)return}checkTimer=setTimeout(()=>{if(S.drag)return scheduleCheck();try{const t0=performance.now(),issues=Analysis.check(S.doc);checkCost=performance.now()-t0;const open=issues.filter(i=>i.status==='open'),e=open.filter(i=>i.severity==='error').length,w=open.filter(i=>i.severity==='warning').length,b=$('issueCount');ReviewUI.update(issues);if(!b||!S.prefs.liveCheck)return;b.hidden=false;b.className='issueBtn '+(e?'err':w?'warn':'ok');b.textContent=e||w?`${e?e+' error'+(e>1?'s':''):''}${e&&w?' · ':''}${w?w+' warning'+(w>1?'s':''):''}`:'✓ No issues';b.title='Design-rule check — click for details'}catch(err){console.warn('live check',err)}},Math.max(900,Math.min(6000,checkCost*8)))}
 function clearTransient(){S.selected.clear();S.activeLabel=null;S.segment=null;S.bend=null;S.trace=null;S.drag=null;S.snapPort=null;S.highlights.clear();S.findMark=null}
-function restore(s){const r=JSON.parse(s),st=S.doc?.stencils;if(st&&!r.doc.stencils)r.doc.stencils=st;S.doc=r.doc;S.pageIndex=Math.min(r.pageIndex,S.doc.pages.length-1);const keep=new Set([...S.selected].filter(id=>items().some(n=>n.id===id)));clearTransient();S.selected=keep;Conn.reset();changed();render()}
+function restore(s){const r=JSON.parse(s),st=S.doc?.stencils;if(st&&!r.doc.stencils)r.doc.stencils=st;const id=Workspace.idNow(r.docId);if(id&&id!==S.docId){S.docId=id;S.fileHandle=fileOf.get(r.docId)||fileOf.get(id)||null}S.doc=r.doc;S.pageIndex=Math.min(r.pageIndex,S.doc.pages.length-1);const keep=new Set([...S.selected].filter(id=>items().some(n=>n.id===id)));clearTransient();S.selected=keep;Conn.reset();changed();render()}
 // in review mode only what was done during the review can be undone
 function undo(){if(!S.history.length||S.reviewMode&&S.history.length<=S.reviewFloor)return notify(S.reviewMode?'Nothing to undo in this review.':'Nothing to undo.');S.future.push(snapshot());restore(S.history.pop())}
 function redo(){if(!S.future.length||S.reviewMode&&S.future.length<=S.reviewFutureFloor)return;S.history.push(snapshot());restore(S.future.pop())}
@@ -33,7 +35,7 @@ function setSaveState(t){const e=$('saveState');if(e)e.textContent=t}
 function autosaveIdle(){if(S.drag){autosaveTimer=setTimeout(autosaveIdle,600);return}if(typeof requestIdleCallback==='function')requestIdleCallback(autosave,{timeout:1800});else autosave()}
 // The quick copy is the fallback for when the browser's database isn't there. Writing a large one to localStorage blocks the page, so it stops, but only once the database has confirmed it holds this drawing.
 const RECOVERY_MAX=1.2e6;let recoveryBig=null;
-function autosave(){try{Packs.embedUsed(S.doc);if(recoveryBig===S.docId&&Workspace.saved(S.docId))throw 0;const json=JSON.stringify(S.doc);if(json.length>RECOVERY_MAX&&Workspace.saved(S.docId)){recoveryBig=S.docId;try{localStorage.removeItem('port-v3-recovery')}catch{}throw 0}recoveryBig=null;localStorage.setItem('port-v3-recovery',json);setSaveState(S.fileHandle?'Unsaved · recovery copy kept':'Recovery copy saved in this browser')}catch{setSaveState('Quick recovery copy too large — kept in browser storage only')}Workspace.saveCurrent()}
+function autosave(){try{Packs.embedUsed(S.doc);if(recoveryBig===S.docId&&Workspace.saved(S.docId))throw 0;const json=JSON.stringify(S.doc);if(json.length>RECOVERY_MAX&&Workspace.saved(S.docId)){recoveryBig=S.docId;try{localStorage.removeItem('port-v3-recovery')}catch{}throw 0}recoveryBig=null;localStorage.setItem('port-v3-recovery',json);localStorage.setItem('port-v3-recovery-id',S.docId||'');setSaveState(S.fileHandle?'Unsaved · recovery copy kept':'Recovery copy saved in this browser')}catch{setSaveState('Quick recovery copy too large — kept in browser storage only')}Workspace.saveCurrent()}
 function savePrefs(){try{localStorage.setItem('port-v3-prefs',JSON.stringify(S.prefs))}catch{}}
 
 let toastTimer=null;
@@ -361,7 +363,13 @@ function copySelection(){if(!S.selected.size)return false;const set=picked(),ids
 function carryStencils(stencils){if(Packs.installDoc({stencils})&&(S.ltab||'shapes')==='shapes')renderPalette()}
 // Clipboard content may have been put there by another page: it passes the same rules as a drawing.
 function pasteForeign(d){try{C.validate({version:3,pages:[{...C.page(),items:d.items}]})}catch(err){notify('What is on the clipboard can’t be pasted: '+err.message);return}carryStencils(d.stencils);pasteItems(d.items)}
-function pasteItems(list,at=null){if(!list?.length)return;mutate(()=>{let a=C.duplicate(list,24,24);if(at){const b=C.bounds(a);a.forEach(n=>C.move(n,grid(at[0]-b.w/2)-b.x,grid(at[1]-b.h/2)-b.y))}a.forEach(n=>{if(!S.doc.layers.some(l=>l.id===n.layer))n.layer=S.activeLayer});items().push(...a);for(const e of a)if(e.kind==='edge')Conn.markDirty(e.id);S.clipboard=C.copy(a);select(a.map(n=>n.id))})}
+// Copies of rack units that land over a rack take the nearest free slot, like a dragged one; with no room, or a locked rack, they go beside it. Units copied together with their rack stay put in it.
+function seatUnits(list){const all=items(),racks=list.filter(Racks.isRack),wait=new Set(list.filter(Racks.isU).map(n=>n.id)),at=n=>{const c=C.center(n);return{x:c[0],y:c[1],w:0,h:0}};let out=0;
+  for(const n of list){if(!Racks.isU(n)||racks.some(r=>C.inside(at(n),Racks.frontRect(r)))){wait.delete(n.id);continue}const r=Racks.rackOf(n,all.filter(x=>!list.includes(x)||x===n));if(!r){wait.delete(n.id);continue}
+    const hU=Racks.heightU(n),want=Math.max(1,Math.min((r.units||42)-hU+1,Racks.uOf(r,n))),u=isLocked(r)||r.lockItems?null:Racks.fits(r,all,want,hU,wait)?want:Racks.findSlot(r,all,hU,{near:want,except:wait});
+    if(u!=null){Racks.placeAt(r,n,u);Racks.stackOver(pg(),n,r)}else{const f=Racks.frontRect(r);C.move(n,r.x+Math.max(r.w,f.w)+24-n.x,0);out++}wait.delete(n.id)}
+  if(out)notify(`No free slot in that rack for ${out===1?'the copied unit':out+' copied units'}: placed beside it.`,3600)}
+function pasteItems(list,at=null){if(!list?.length)return;mutate(()=>{let a=C.duplicate(list,24,24);if(at){const b=C.bounds(a);a.forEach(n=>C.move(n,grid(at[0]-b.w/2)-b.x,grid(at[1]-b.h/2)-b.y))}a.forEach(n=>{if(!S.doc.layers.some(l=>l.id===n.layer))n.layer=S.activeLayer});items().push(...a);seatUnits(a);for(const e of a)if(e.kind==='edge')Conn.markDirty(e.id);S.clipboard=C.copy(a);select(a.map(n=>n.id))})}
 function align(kind){const list=editable().filter(n=>n.kind!=='edge');if(list.length<2&&S.alignRef!=='page')return notify('Select at least two shapes.');if(!list.length)return;const first=find([...S.selected].find(id=>find(id)?.kind!=='edge')),m=pg().margin*C.PX,ps=C.pageSize(pg()),b=S.alignRef==='page'?{x:m,y:m,w:ps.w-2*m,h:ps.h-2*m}:S.alignRef==='selection'?C.bounds(list):C.bounds([first]);mutate(()=>list.forEach(n=>{const nb=C.box(n);let dx=0,dy=0;if(kind===0)dx=b.x-nb.x;if(kind===1)dx=b.x+b.w/2-nb.x-nb.w/2;if(kind===2)dx=b.x+b.w-nb.x-nb.w;if(kind===3)dy=b.y-nb.y;if(kind===4)dy=b.y+b.h/2-nb.y-nb.h/2;if(kind===5)dy=b.y+b.h-nb.y-nb.h;C.move(n,dx,dy)}))}
 function distribute(axis){const a=editable().filter(n=>n.kind!=='edge'&&n.kind!=='zone');if(a.length<3)return notify('Select at least three shapes to distribute.');mutate(()=>{const size=axis==='x'?'w':'h';a.sort((p,q)=>p[axis]-q[axis]);const begin=a[0][axis],end=a.at(-1)[axis]+a.at(-1)[size],gap=(end-begin-a.reduce((s,n)=>s+n[size],0))/(a.length-1);let pos=begin;for(const n of a){C.move(n,axis==='x'?pos-n[axis]:0,axis==='y'?pos-n[axis]:0);pos+=n[size]+gap}})}
 function sameSize(axis){const list=editable().filter(n=>n.kind==='node'||n.kind==='zone'||n.kind==='text'),ref=find([...S.selected][0]);if(list.length<2||!ref||ref.kind==='edge')return notify('Select two or more shapes; the first selected sets the size.');mutate(()=>list.forEach(n=>{const b=C.box(n);if(axis!=='h'){n.w=ref.w}if(axis!=='w'){n.h=ref.h}const dx=(n.w-b.w)/2;(n.labels||[]).forEach(l=>{if(n.kind==='node')l.x+=dx;if(n.kind==='node'&&l.y>b.y+b.h)l.y+=n.h-b.h})}))}
@@ -422,7 +430,6 @@ function onKey(e){
   if(e.shiftKey&&k==='!'||e.shiftKey&&e.code==='Digit1'){fit();return}if(e.shiftKey&&(k==='@'||e.code==='Digit2')){fit(true);return}
   const tools={v:'select',c:'connect',z:'zone',t:'text',p:'port',h:'pan'};if(tools[k]&&!e.shiftKey&&!e.altKey){setMode(tools[k]);return}
   if(k==='?'){actions.shortcuts();return}
-  if(k==='l'&&!e.shiftKey){actions.layoutHier();return}
   if(k==='f'&&!e.shiftKey){fit(S.selected.size>0);return}}
 
 // Double-click on a legend row: restyle every link / device of that type.

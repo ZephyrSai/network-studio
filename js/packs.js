@@ -146,13 +146,14 @@ const Packs=(()=>{
   async function imageStencil(name,blob,opts){const url=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(blob)});const img=new Image();img.src=url;await img.decode();const w=img.naturalWidth||64,h=img.naturalHeight||64;return stencilFrom(name,`0 0 ${w} ${h}`,`<image href="${url}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/>`,{...opts,recolor:false})}
 
   // ---------- importers ----------
-  const prettyName=f=>f.replace(/\.[^.]+$/,'').replace(/^(Arch|Res|Icon|icon)[-_]/,'').replace(/[-_]+(16|24|32|48|64|128|light|dark)$/i,'').replace(/[-_]+/g,' ').replace(/\s+/g,' ').trim();
+  // A trailing 16…128 is the icon's size only in packs that say so (AWS names, "px", a folder of that size): in "C9300-24" and "C9300-48" it is what tells two switches apart.
+  const prettyName=(f,path='')=>{let s=f.replace(/\.[^.]+$/,'');const pack=/^(Arch|Res)[-_]/.test(s);s=s.replace(/^(Arch|Res|Icon|icon)[-_]/,'').replace(/[-_]+(light|dark)$/i,'');const m=/[-_]+(16|24|32|48|64|128)(px)?$/i.exec(s);if(m&&(pack||m[2]||path.split('/').slice(0,-1).some(d=>d===m[1]||d===m[1]+'px')))s=s.slice(0,m.index);return s.replace(/[-_]+(light|dark)$/i,'').replace(/[-_]+/g,' ').replace(/\s+/g,' ').trim()};
   const sizeDir=/^(\d+|\d+x\d+|svg|png|icons?|light|dark|@?\dx|color|colour|mono|black|white)$/i;
   function catFromPath(p){const parts=p.split('/').slice(0,-1).filter(x=>x&&!sizeDir.test(x)&&x!=='__MACOSX');return(parts.at(-1)||'').replace(/^(Arch|Res)_/,'').replace(/[-_]+/g,' ').trim()}
   async function fromFiles(entries,packName){// entries: [{path, blob}]
     const pack={id:'u-'+hash(packName+Date.now()),name:packName,source:'import',created:new Date().toISOString(),categories:[],shapes:{}},seen=new Set();let skipped=0;
     const sorted=entries.filter(e=>!/(^|\/)(__MACOSX|\.)/.test(e.path)).sort((a,b)=>/64|48/.test(b.path)-/64|48/.test(a.path));
-    for(const e of sorted){const file=e.path.split('/').pop(),ext=file.split('.').pop().toLowerCase(),name=prettyName(file),key=(catFromPath(e.path)+'|'+name).toLowerCase();if(seen.has(key))continue;
+    for(const e of sorted){const file=e.path.split('/').pop(),ext=file.split('.').pop().toLowerCase(),name=prettyName(file,e.path),key=(catFromPath(e.path)+'|'+name).toLowerCase();if(seen.has(key))continue;
       const catName=catFromPath(e.path)||packName,catId='pack:'+pack.id+':'+slug(catName);if(!pack.categories.some(c=>c.id===catId))pack.categories.push({id:catId,name:catName===packName?packName:packName+' · '+catName});
       const id='u-'+hash(pack.id+e.path);
       try{if(ext==='svg'){const s=sanitizeSvg(await e.blob.text(),id);pack.shapes[id]=stencilFrom(name,s.vb,s.svg,{cat:catId,tags:catName,source:e.path,recolor:s.recolor})}else if(['png','jpg','jpeg','gif','webp'].includes(ext)){if(e.blob.size>2e6){skipped++;continue}pack.shapes[id]=await imageStencil(name,e.blob,{cat:catId,tags:catName,source:e.path})}else continue;seen.add(key)}catch{skipped++}}
@@ -235,5 +236,5 @@ const Packs=(()=>{
   async function addOnline(full){let pack=packs.get('online');if(!pack){pack={id:'online',name:'Online picks',source:'iconify',categories:[{id:'pack:online',name:'Online picks'}],shapes:{}}}const id='i-'+slug(full.replace(':','-'));if(!pack.shapes[id]){const st=await fetchIcon(full);st.cat='pack:online';pack.shapes[id]=st;await save(pack)}else install(pack);return id}
   const thumbUrl=(full,color='#2f5ea8')=>{const[p,n]=full.split(':');return`${API}/${p}/${n}.svg?color=${encodeURIComponent(color)}`};
 
-  return{install,uninstall,list,stencilsFor,embedUsed,installDoc,registerRack,rackType,rememberRack,restoreSource,hash,noStroke,artKey,ensureDocCategory,USER,USER_CAT,addShape,addShapes,renameShape,removeShape,sanitizeSvg,isSafeMarkup,scopeStyle,normVb,importAny,unzip,stencilFrom,save,remove,loadAll,exportPack,search,loadIcons,iconPreview,getCollections,addOnline,thumbUrl,SETS,get:id=>packs.get(id)};
+  return{prettyName,install,uninstall,list,stencilsFor,embedUsed,installDoc,registerRack,rackType,rememberRack,restoreSource,hash,noStroke,artKey,ensureDocCategory,USER,USER_CAT,addShape,addShapes,renameShape,removeShape,sanitizeSvg,isSafeMarkup,scopeStyle,normVb,importAny,unzip,stencilFrom,save,remove,loadAll,exportPack,search,loadIcons,iconPreview,getCollections,addOnline,thumbUrl,SETS,get:id=>packs.get(id)};
 })();

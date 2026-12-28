@@ -1,7 +1,7 @@
 // Inspector panel: properties and shape data for the selection, or page / document settings when nothing is selected.
 const Ins=(()=>{
 const h=html,num=v=>+(+v).toFixed(2);
-const field=(label,inner,cls='')=>`<label class="fld ${cls}"><span>${label}</span>${inner}</label>`;
+const field=(label,inner,cls='')=>`<label class="fld ${cls}"><span>${h(label)}</span>${inner}</label>`;
 const inp=(bind,value,type='text',attrs='')=>`<input data-bind="${bind}" type="${type}" value="${h(value??'')}" ${type==='number'?'step="any"':''} ${attrs}>`;
 const area=(bind,value,rows=3,attrs='')=>`<textarea data-bind="${bind}" rows="${rows}" ${attrs}>${h(value??'')}</textarea>`;
 const sel=(bind,opts,value,attrs='')=>`<select data-bind="${bind}" ${attrs}>${opts.map(o=>Array.isArray(o)?`<option value="${h(o[0])}" ${String(value)===String(o[0])?'selected':''}>${h(o[1])}</option>`:`<optgroup label="${h(o.group)}">${o.items.map(i=>`<option value="${h(i[0])}" ${String(value)===String(i[0])?'selected':''}>${h(i[1])}</option>`).join('')}</optgroup>`).join('')}</select>`;
@@ -48,7 +48,7 @@ function nodePanel(n){
   // racks and rack units have their own sections; the device-type picker does not apply to them
   if(kind!=='rack'&&kind!=='rackitem')out+=`<div class="typeHead">${n.image?'':Shapes.iconSvg(n.type,{size:34,display:n.display==='card'?'symbol':n.display,accent:n.stroke,live:true})}<div>${field('Shape type',sel('type',typeOptions(),n.type,n.image?'disabled':''))}<button class="chgBtn" data-action="changeShape">Change shape…</button></div></div>`;
   out+=labelsList(n);
-  if(kind==='rack'){const sm=Racks.summary(n,items(),id=>S.doc.pages.flatMap(p=>p.items).find(x=>x.id===id)),v=n.views||{};out+=section('Rack',`${row(field('Height (U)',sel('units',[[12,'12U'],[18,'18U'],[24,'24U'],[42,'42U'],[45,'45U'],[47,'47U'],[48,'48U']],n.units||42)),field('Frame colour',color('stroke',n.stroke)))}
+  if(kind==='rack'){const sm=Racks.summary(n,items(),id=>S.doc.pages.flatMap(p=>p.items).find(x=>x.id===id)),v=n.views||{};out+=section('Rack',`${row(field('Height (U)',sel('units',[...new Set([6,9,12,15,18,22,24,27,32,36,42,45,47,48,n.units||42])].sort((a,b)=>a-b).map(u=>[u,u+'U']),n.units||42)),field('Frame colour',color('stroke',n.stroke)))}
     <p class="muted">${sm.used} of ${sm.units} U used · ${sm.free} U free · ${sm.power.toLocaleString()} W · ${sm.btu.toLocaleString()} BTU/h${sm.warn.length?` · <span class="warnTxt">${sm.warn.length} warning${sm.warn.length>1?'s':''}</span>`:''}</p>
     <div class="fld"><span>Views</span><div class="ptBtns"><button data-ctx-btn="q:rk:v:rear" class="${v.rear?'active':''}">Rear view</button><button data-ctx-btn="q:rk:v:top" class="${v.top?'active':''}">Top view</button></div></div>
     <div class="fld"><span>Cabinet</span><div class="ptBtns"><button data-ctx-btn="q:rk:frame:sides" class="${n.sides?'active':''}" title="Side channels for vertical (0U) PDUs">0U side channels</button><button data-ctx-btn="q:rk:frame:roof" class="${n.roof?'active':''}" title="A roof band for a fan tray">Roof</button></div></div>
@@ -182,7 +182,7 @@ function onClick(e){
   const s=e.target.closest('[data-select]');if(s){const id=s.dataset.select;select([id]);const n=find(id);if(n)ensureVisible(n);return}
   const pd=e.target.closest('[data-port-delete]');if(pd&&ensureEditable()){mutate(()=>{const n=picked()[0];n.ports=n.ports.filter(p=>p.id!==pd.dataset.portDelete);for(const e2 of items())if(e2.kind==='edge')for(const k of['from','to'])if(e2[k]?.node===n.id&&e2[k].port===pd.dataset.portDelete)e2[k].port=null});return}
   const df=e.target.closest('[data-del-field]');if(df&&ensureEditable()){mutate(()=>{for(const n of editable())delete n.data?.[df.dataset.delField]});return}
-  const fr=e.target.closest('[data-field-remove]');if(fr){if(!confirm('Remove this field from the document? Values already entered stay in the shapes.'))return;mutate(()=>{S.doc.fields=S.doc.fields.filter(f=>f.key!==fr.dataset.fieldRemove);S.doc.display.fields=(S.doc.display.fields||[]).filter(k=>k!==fr.dataset.fieldRemove)});return}
+  const fr=e.target.closest('[data-field-remove]');if(fr){const key=fr.dataset.fieldRemove;askYes('Values already entered stay in the shapes.',{title:'Remove this field from the document?',ok:'Remove field'}).then(y=>{if(y)mutate(()=>{S.doc.fields=S.doc.fields.filter(f=>f.key!==key);S.doc.display.fields=(S.doc.display.fields||[]).filter(k=>k!==key)})});return}
   const ls=e.target.closest('[data-label-select]');if(ls){S.activeLabel={owner:picked()[0].id,id:ls.dataset.labelSelect};render('overlay');render('panel');return}
   const sec=e.target.closest('summary');if(sec){const d=sec.parentElement;S.closedSections??=new Set();setTimeout(()=>{if(d.open)S.closedSections.delete(d.dataset.sec);else S.closedSections.add(d.dataset.sec)},0)}}
 function ensureVisible(n){const b=C.bounds([n],true),svg=$('canvas'),z=S.view.zoom,vw=svg.clientWidth/z,vh=svg.clientHeight/z;if(b.x<S.view.x||b.y<S.view.y||b.x+b.w>S.view.x+vw||b.y+b.h>S.view.y+vh){S.view.x=b.x+b.w/2-vw/2;S.view.y=b.y+b.h/2-vh/2}render()}

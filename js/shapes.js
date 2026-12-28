@@ -175,7 +175,9 @@ const linkTypes={
 // doc: when given, its linkStyles (set from the legend) override the type's default look
 function applyLinkType(e,id,doc){const t=linkTypes[id];if(!t)return;e.linkType=id;e.stroke=t.stroke;e.strokeWidth=t.width;e.dash=t.dash;e.double=!!t.double;const o=doc?.linkStyles?.[id];if(o){if(o.stroke)e.stroke=o.stroke;if(o.width)e.strokeWidth=o.width;if(o.dash!=null)e.dash=o.dash;if(o.double!=null)e.double=!!o.double}if(t.endMarker)e.endMarker=t.endMarker;e.data??={};if(t.speed&&!e.data.speed)e.data.speed=t.speed;if(t.media&&!e.data.media)e.data.media=t.media}
 // "10G", "2.5 Gbps", "100M" → Mbps
-function speedMbps(s){const m=/([\d.]+)\s*([kmgt])?/i.exec(String(s??''));if(!m)return null;const v=+m[1],u=(m[2]||'m').toLowerCase();return v*({k:.001,m:1,g:1000,t:1e6}[u])}
+// "10G", "2x10G" (a bundle: all of it), "10/100/1000" and "40/100G" (the fastest it runs at), "1,000 Mbps", "2,5G".
+function speedMbps(s){let t=String(s??'').replace(/(\d),(?=\d{3}(?!\d))/g,'$1').replace(/(\d),(?=\d)/g,'$1.'),n=1;const lag=/(\d+)\s*[x×*]\s*(?=\d)/i.exec(t);if(lag){n=+lag[1];t=t.slice(lag.index+lag[0].length)}
+  const m=/(\d*\.?\d+)((?:\s*\/\s*\d*\.?\d+)*)\s*([kmg]|t(?=b|\b))?/i.exec(t);if(!m)return null;return n*Math.max(+m[1],...(m[2].match(/\d*\.?\d+/g)||[]).map(Number))*{k:.001,m:1,g:1000,t:1e6}[(m[3]||'m').toLowerCase()]}
 
 // ---------- palettes & themes ----------
 const STATUS={Existing:'#64748b',New:'#16a34a',Planned:'#2563eb','To remove':'#dc2626',Spare:'#a16207'};
@@ -245,5 +247,7 @@ function iconSvg(type,{display='symbol',accent='#2f5ea8',fill='#ffffff',size=40,
   const inner=`<svg x="${s.w*inset}" y="${s.h*inset}" width="${s.w*(1-2*inset)}" height="${s.h*(1-2*inset)}" viewBox="${vx} ${vy} ${vw} ${vh}" preserveAspectRatio="xMidYMid meet" overflow="visible">${art}</svg>`;
   return`<svg viewBox="-2 -2 ${s.w+4} ${s.h+4}" width="${size}" height="${size*.8}">${bg}${inner}</svg>`}
 
+// a type called "constructor" is not a shape: these lists hold their own names only
+for(const o of[ST().shapes,rackItems,basic,linkTypes,themes,CATEGORY])if(o)Object.setPrototypeOf(o,null);
 return{basic,RU,RACK,rackItems,rackSize,rackFrame,rackDims,rackInner,rackU,rearX,drawRack,drawFace,linkTypes,applyLinkType,speedMbps,STATUS,PALETTE,CATEGORY,themes,applyTheme,catalog,kindOf,isDevice,nameOf,labelHidden,artKeeps,make,iconSvg};
 })();

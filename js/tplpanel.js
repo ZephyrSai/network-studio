@@ -134,7 +134,7 @@ function openSave(){const sel=picked().filter(n=>!n.pin),p=pg(),from=user.find(t
     if(what==='sel'){const ids=new Set(sel.map(n=>n.id)),its=[...sel,...items().filter(e=>e.kind==='edge'&&!ids.has(e.id)&&e.from&&e.to&&ids.has(e.from.node)&&ids.has(e.to.node))];doc=Merge.docFrom(S.doc,its,name)}
     else{doc=C.copy(Packs.embedUsed(S.doc));doc.name=name;if(what==='page'){const keep=new Set([p.id,p.background].filter(Boolean));doc.pages=doc.pages.filter(x=>keep.has(x.id))}}
     Packs.embedUsed(doc);const description=$('tplDesc').value.trim();
-    if(target){const t=user.find(x=>x.id===target);if(t&&!confirm(`Replace the contents of “${t.name}” with ${what==='sel'?'the selection':what==='doc'?'this whole drawing':'this page'}?`))return;await replace(target,{name,description,doc})}else await store({name,description,doc});
+    if(target){const t=user.find(x=>x.id===target);if(t&&!await askYes(`It will hold ${what==='sel'?'the selection':what==='doc'?'this whole drawing':'this page'} instead of what it holds now.`,{title:`Replace the contents of “${t.name}”?`,ok:'Replace',danger:true}))return;await replace(target,{name,description,doc})}else await store({name,description,doc});
     closeDialog();S.ltab='templates';renderLeft();notify(target?`Updated template “${name}”.`:`Saved template “${name}”. Drag it from Templates ▸ My templates into any drawing.`,4500)}}
 // Rename / describe / duplicate one of my templates.
 function openDetails(id){const t=user.find(x=>x.id===id);if(!t)return;
@@ -153,17 +153,17 @@ async function fileDropped(data,file,at){if(data.portTemplate){const t=await imp
   if(!items().length)return false;const doc=C.migrate(data);
   const d=openDialog('Drawing dropped',`<p>Add <b>${html(file)}</b> to this drawing, or open it instead?</p><footer><button data-dd="open">Open instead</button><button data-dd="tpl">Keep as template</button><button class="primary" data-dd="add">Add here</button></footer>`);
   d.onclick=async e=>{if(e.target.closest('[data-close]'))return closeDialog();const b=e.target.closest('[data-dd]');if(!b)return;closeDialog();
-    if(b.dataset.dd==='open'){if(S.dirty&&!confirm('Open “'+file+'”? Unsaved changes stay recoverable with Undo.'))return;loadDocument(doc,{name:file});return}
+    if(b.dataset.dd==='open'){(S.dirty?askYes('Unsaved changes stay recoverable with Undo.',{title:'Open “'+file+'”?',ok:'Open'}):Promise.resolve(true)).then(y=>{if(y)loadDocument(doc,{name:file})});return}
     if(b.dataset.dd==='add'){const id=C.uid();files.set(id,{name:doc.name||file,doc});add({src:'f:'+id},{...prefs(),place:'at',at,anchor:'topleft'});return}
     const t=await store({name:doc.name||file,description:'Imported from '+file,doc});notify(`“${t.name}” is in Templates ▸ My templates — drag it into any drawing.`)};return true}
 
 function onClick(e){const t=e.target;
   if(t.closest('[data-tpl-save]'))return openSave();if(t.closest('[data-tpl-import]'))return importFile();
   const a=t.closest('[data-tadd]');if(a)return openAdd({src:a.dataset.tadd});
-  const o=t.closest('[data-topen]');if(o){docOf(o.dataset.topen).then(doc=>{if(!doc)return;if(S.dirty&&!confirm('Open it as a new drawing? Unsaved changes stay recoverable with Undo.'))return;loadDocument(C.copy(doc),{name:'template'});if(kindOf(o.dataset.topen)==='u'){S.fromTemplate=idOf(o.dataset.topen);notify('Opened your template as a drawing. Edit it, then Save as template ▸ Replace to update it.',5000)}});return}
+  const o=t.closest('[data-topen]');if(o){docOf(o.dataset.topen).then(async doc=>{if(!doc)return;if(S.dirty&&!await askYes('Unsaved changes stay recoverable with Undo.',{title:'Open it as a new drawing?',ok:'Open'}))return;loadDocument(C.copy(doc),{name:'template'});if(kindOf(o.dataset.topen)==='u'){S.fromTemplate=idOf(o.dataset.topen);notify('Opened your template as a drawing. Edit it, then Save as template ▸ Replace to update it.',5000)}});return}
   const ed=t.closest('[data-tedit]');if(ed)return openDetails(ed.dataset.tedit);
   const x=t.closest('[data-texport]');if(x){const u=user.find(v=>'u:'+v.id===x.dataset.texport);if(u)download(safeName(u.name)+'.template.json',JSON.stringify({portTemplate:1,name:u.name,description:u.description,doc:u.doc}),'application/json');return}
-  const del=t.closest('[data-tdel]');if(del){const u=user.find(v=>'u:'+v.id===del.dataset.tdel);if(u&&confirm(`Delete the template “${u.name}”?`)){user=user.filter(v=>v!==u);cache.delete(del.dataset.tdel);saveUser();render()}return}
+  const del=t.closest('[data-tdel]');if(del){const u=user.find(v=>'u:'+v.id===del.dataset.tdel);const key=del.dataset.tdel;if(u)askYes('This cannot be undone. Drawings made from it stay as they are.',{title:`Delete the template “${u.name}”?`,ok:'Delete',danger:true}).then(y=>{if(!y)return;user=user.filter(v=>v!==u);cache.delete(key);saveUser();render()});return}
   const chip=t.closest('.tchip');if(chip)return openAdd(specOf(chip))}
 function init(){const pane=$('templatesPane');if(!pane)return;pane.addEventListener('click',onClick);pane.addEventListener('dragstart',dragStart);pane.addEventListener('dragend',dragEnd);
   pane.addEventListener('toggle',e=>{const det=e.target.closest?.('[data-tparts]');if(det?.open)fillParts(det)},true);
@@ -173,6 +173,6 @@ function invalidate(){loaded=false;for(const k of[...cache.keys()])if(kindOf(k)=
 
 // Backup / restore (File ▸ My drawings ▸ Back up everything).
 async function exportAll(){if(!loaded)await load();return user.map(({id,name,description,created,updated,doc})=>({id,name,description,created,updated,doc}))}
-async function restore(list){if(!loaded)await load();let n=0;for(const t of list||[]){if(!t?.doc||user.some(u=>u.id===t.id||u.name===t.name&&u.created===t.created))continue;const doc=C.migrate(t.doc);user.push({id:t.id||C.uid(),name:t.name||doc.name||'Template',description:t.description||'',created:t.created||new Date().toISOString(),updated:t.updated,doc:JSON.parse(JSON.stringify(doc))});n++}if(n){await saveUser();render()}return n}
+async function restore(list){if(!loaded)await load();let n=0;for(const t of list||[]){if(!t?.doc||user.some(u=>u.id===t.id||u.name===t.name&&u.created===t.created))continue;const doc=C.migrate(t.doc);user.push({id:C.plain(String(t.id||''))||C.uid(),name:t.name||doc.name||'Template',description:t.description||'',created:t.created||new Date().toISOString(),updated:t.updated,doc:JSON.parse(JSON.stringify(doc))});n++}if(n){await saveUser();render()}return n}
 return{init,render,invalidate,openAdd,openSave,openDetails,add,drop,dragOver,dragEnd,fileDropped,importData,exportAll,restore,list:()=>user,docOf,meta};
 })();

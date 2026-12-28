@@ -96,7 +96,7 @@ const MAP=[[/firewall|utm|ngfw|waf/,'rk-firewall',1],[/router|sdwan|wanopt|wan|v
   [/ups/,'rk-ups',2],[/pdu|power/,'rk-pdu',1],[/patch/,'rk-patch',1],[/fib|odf/,'rk-fiber',1],[/kvm|console/,'rk-kvm',1],[/media|converter/,'rk-shelf',2]];
 const VPDU=/vertical|\b0 ?u\b|zero-?u|vpdu/,ROOFFAN=t=>/roof|top[- ]mount/.test(t)&&/fan|cool/.test(t);
 function rackTypeFor(n){const t=(n.type+' '+(n.labels?.[0]?.text||'')).toLowerCase();if(Shapes.rackItems[n.type])return[n.type,Shapes.rackItems[n.type].u];
-  if(/pdu|power/.test(t)&&VPDU.test(t))return['rk-vpdu',0];for(const[re,rt,u]of MAP)if(re.test(t))return[/24/.test(t)&&rt==='rk-switch'?'rk-switch24':rt,u];return['rk-server',1]}
+  if(/pdu|power/.test(t)&&VPDU.test(t))return['rk-vpdu',0];const own=rackMatch(n);if(own)return own;for(const[re,rt,u]of MAP)if(wordHit(re,t))return[/24/.test(t)&&rt==='rk-switch'?'rk-switch24':rt,u];return['rk-server',1]}
 // The rack unit a device plainly is, or null: no default, 0U doesn't count, and short words count only whole ('ad' isn't radio, 'core' isn't score). Cameras, APs and phones never are, nor services and endpoints, whatever their names say.
 // What it is comes from its type: a label is a name ('Web dev laptop' stays a laptop). A label can still say how long a PDU is or that a switch has 24 ports.
 const wordHit=(re,t)=>{for(const m of t.matchAll(new RegExp(re.source,'g'))){const a=t[m.index-1]||'',b=t[m.index+m[0].length]||'';if(m[0].length>4||!/[a-z]/.test(a)&&!/[a-z]/.test(b))return true}return false};
@@ -143,13 +143,17 @@ const artTypes=list=>[...new Set(list.filter(n=>n.kind==='node'&&Shapes.rackItem
 function typeFor(fam,hU){const c=Object.entries(Shapes.rackItems).filter(([,v])=>v.face!=='art'&&v.fam===fam);return(c.find(([,v])=>v.u===hU)||c[0])?.[0]||null}
 // Rack equipment named in free text (a spreadsheet, a device name): {type, guessed}
 const MORE=[[/blank/,'rk-blank'],[/brush/,'rk-brush'],[/shelf/,'rk-shelf'],[/drawer/,'rk-drawer'],[/vented|cable tray/,'rk-tray'],[/fan/,'rk-fan'],[/cable ?man|cable mgmt|cable organi[sz]er/,'rk-cable'],[/ats|transfer switch/,'rk-ats'],[/monitor|lcd/,'rk-monitor'],[/blade/,'rk-blade']];
+// product families whose names mislead (PowerEdge is no power strip)
+const FAMILIES=[[/powervault|powerstore|powerscale|powermax/,'rk-storage'],[/poweredge|proliant|thinksystem|supermicro|\bucs\b/,'rk-server'],[/catalyst|nexus|powerconnect|powerswitch|procurve|\bex\d{4}|\bqfx|aruba (cx|2\d{3}|6\d{3}|8\d{3})/,'rk-switch'],[/fortigate|firepower|palo alto|\bpa-\d{3,4}|\bsrx\d|\basa\b/,'rk-firewall']];
 function guessType(text){const t=String(text||'').toLowerCase();if(/pdu|power strip|power bar/.test(t)&&VPDU.test(t))return{type:'rk-vpdu',guessed:true};if(ROOFFAN(t))return{type:'rk-rooffan',guessed:true};
-  for(const[re,rt]of MORE)if(re.test(t))return{type:rt,guessed:true};for(const[re,rt]of MAP)if(re.test(t))return{type:/24/.test(t)&&rt==='rk-switch'?'rk-switch24':rt,guessed:true};return{type:'rk-server',guessed:true}}
+  for(const[re,rt]of FAMILIES)if(re.test(t))return{type:/24/.test(t)&&rt==='rk-switch'?'rk-switch24':rt,guessed:true};
+  const w=t.replace(/monitoring/g,' ');for(const[re,rt]of MORE)if(wordHit(re,w))return{type:rt,guessed:true};for(const[re,rt]of MAP)if(wordHit(re,w))return{type:/24/.test(t)&&rt==='rk-switch'?'rk-switch24':rt,guessed:true};return{type:'rk-server',guessed:true}}
 
 // Typical draw (W) and depth (mm) when the device does not say; marked as estimates in reports.
 const TYPICAL={'rk-server':[350,700],'rk-server2':[550,750],'rk-blade':[3000,800],'rk-storage':[600,650],'rk-nvr':[180,500],'rk-switch':[150,350],'rk-switch24':[70,300],'rk-router':[250,450],'rk-firewall':[90,350],'rk-patch':[0,120],'rk-fiber':[0,250],'rk-cable':[0,90],'rk-ups':[0,650],'rk-pdu':[0,60],'rk-kvm':[35,650],'rk-shelf':[0,500],'rk-blank':[0,20],'rk-brush':[0,40],'rk-fan':[60,350],'rk-ats':[10,300],'rk-drawer':[0,500],'rk-monitor':[40,650],'rk-kvmsw':[20,250],'rk-tray':[0,600],'rk-vpdu':[0,60]};
-function specs(n,find){const a=n.ref&&find?.(n.ref),own=+n.data?.power,ref=+a?.data?.power,tp=n.type==='rk-rooffan'?[30*fansOf(n),0]:TYPICAL[n.type]||[0,400];
-  return{power:own||ref||tp[0],estimated:!own&&!ref&&tp[0]>0,depth:+n.data?.depth||+a?.data?.depth||tp[1],capacity:+n.data?.capacityVA||+a?.data?.capacityVA||0,asset:a}}
+const given=v=>v!=null&&String(v).trim()!==''&&Number.isFinite(+v);
+function specs(n,find){const a=n.ref&&find?.(n.ref),watts=[n.data?.power,a?.data?.power].find(given),tp=n.type==='rk-rooffan'?[30*fansOf(n),0]:TYPICAL[n.type]||[0,400];
+  return{power:watts!==undefined?+watts:tp[0],estimated:watts===undefined&&tp[0]>0,depth:+n.data?.depth||+a?.data?.depth||tp[1],capacity:+n.data?.capacityVA||+a?.data?.capacityVA||0,asset:a}}
 // Space, power, heat and depth for one rack.
 function summary(r,items,find){const eq=contents(r,items).sort((a,b)=>uOf(r,b)-uOf(r,a)),rows=eq.map(n=>({n,u:uOf(r,n),h:heightU(n),...specs(n,find)}));
   const order={roof:0,left:1,right:2,loose:3},ex=extras(r,items).map(n=>({n,mount:where(r,n).mount,where:position(r,n),...specs(n,find)})).sort((a,b)=>order[a.mount]-order[b.mount]||C.box(a.n).y-C.box(b.n).y);

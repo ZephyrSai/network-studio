@@ -85,8 +85,8 @@ const ShapeKit=(()=>{
     m.onclick=async ev=>{const c=ev.target.closest('[data-pm]')?.dataset.pm;if(!c)return;hideMenus();const s=Stencils.shapes[t];
       if(c==='rack')return actions.makeRack({type:t});
       if(c==='add'){let a;try{a=artOf(s?{kind:'node',type:t}:Shapes.make(t,0,0,''))}catch(err){return notify(err.message,5000)}if(s)a.w=s.w,a.h=s.h;return commit([a])}
-      if(c==='rename'){const v=prompt('Shape name',s.name);if(!v?.trim()||v.trim()===s.name)return;try{await Packs.renameShape(t,v)}catch(err){renderPalette();return notify(SESSION('Renamed',err),8000)}renderPalette();return notify(`Renamed to “${v.trim()}”.`)}
-      if(!confirm(`Remove “${s.name}” from My shapes?`))return;let r;try{r=await Packs.removeShape(t)}catch(err){renderPalette();return notify(SESSION('Removed',err),8000)}renderPalette();notify(r?.kept?`Removed from My shapes. It stays under “Shapes in this drawing” while the drawing uses it.`:`“${s.name}” removed from My shapes.`,5000)}}
+      if(c==='rename'){const v=await askText('Rename shape',{label:'Shape name',value:s.name,ok:'Rename'});if(!v?.trim()||v.trim()===s.name)return;try{await Packs.renameShape(t,v)}catch(err){renderPalette();return notify(SESSION('Renamed',err),8000)}renderPalette();return notify(`Renamed to “${v.trim()}”.`)}
+      if(!await askYes('Drawings that already use it keep their copy.',{title:`Remove “${s.name}” from My shapes?`,ok:'Remove',danger:true}))return;let r;try{r=await Packs.removeShape(t)}catch(err){renderPalette();return notify(SESSION('Removed',err),8000)}renderPalette();notify(r?.kept?`Removed from My shapes. It stays under “Shapes in this drawing” while the drawing uses it.`:`“${s.name}” removed from My shapes.`,5000)}}
 
   return{rackHint,artOf,artFor,preview,openAdd,keepAll,paletteMenu,paletteItems,sizeOf,hintOf,rackKey,rackTypeOf,trimLater,trimBox};
 })();

@@ -39,7 +39,7 @@ function wire(){
     const lt=t.closest('[data-ltab]');if(lt){S.ltab=lt.dataset.ltab;renderLeft();return}
     const sym=t.closest('[data-symbol]');if(sym&&!S.justDragged){if(IS_MAC&&e.ctrlKey)return;const c=centerOfView();addNode(sym.dataset.symbol,c[0]+(Math.random()-.5)*40,c[1]+(Math.random()-.5)*40);bumpRecent(sym.dataset.symbol);return}
     const lib=t.closest('[data-library]');if(lib){insertLibrary(lib.dataset.library,...centerOfView());return}
-    const ld=t.closest('[data-library-delete]');if(ld){if(confirm('Remove this item from your library?')){S.library=S.library.filter(x=>x.id!==ld.dataset.libraryDelete);saveLibrary()}return}
+    const ld=t.closest('[data-library-delete]');if(ld){const id=ld.dataset.libraryDelete,it=S.library.find(x=>x.id===id);askYes('Drawings that already use it keep their copy.',{title:`Remove “${it?.name||'this item'}” from your library?`,ok:'Remove',danger:true}).then(y=>{if(y){S.library=S.library.filter(x=>x.id!==id);saveLibrary()}});return}
     const pt=t.closest('[data-page]');if(pt){const i=+pt.dataset.page;if(i!==S.pageIndex)gotoPage(i);return}
     const ex=t.closest('[data-explore]');if(ex){const[pi,id]=ex.dataset.explore.split(':');if(+pi!==S.pageIndex){S.pageIndex=+pi;clearTransient();fit()}select([id]);const n=find(id);if(n)Ins.ensureVisible(n);return}
     const th=t.closest('[data-theme-apply]');if(th&&!t.closest('#inspector')){mutate(()=>Shapes.applyTheme(S.doc,th.dataset.themeApply));renderRibbon();notify('Theme applied — Undo restores the previous look.');return}
@@ -84,7 +84,7 @@ function wire(){
   lp.addEventListener('click',e=>{const t=e.target;const act=t.closest('[data-layer-active]');if(act){S.activeLayer=act.dataset.layerActive;renderLayers();renderChrome();return}
     const tg=t.closest('[data-layer-toggle]');if(tg){const L=S.doc.layers.find(l=>l.id===tg.dataset.id),k=tg.dataset.layerToggle;mutate(()=>L[k]=k==='locked'?!L[k]:L[k]===false);renderLayers();return}
     const sl=t.closest('[data-layer-select]');if(sl){select(items().filter(n=>layerOf(n)?.id===sl.dataset.layerSelect).map(n=>n.id));return}
-    const dl=t.closest('[data-layer-delete]');if(dl){if(S.doc.layers.length===1)return notify('Keep at least one layer.');const id=dl.dataset.layerDelete,n=S.doc.pages.flatMap(p=>p.items).filter(i=>i.layer===id).length;if(n&&!confirm(`Delete this layer? Its ${n} shape(s) move to “${S.doc.layers.find(l=>l.id!==id).name}”.`))return;mutate(()=>{S.doc.layers=S.doc.layers.filter(l=>l.id!==id);for(const p of S.doc.pages)for(const i of p.items)if(i.layer===id)i.layer=S.doc.layers[0].id;if(S.activeLayer===id)S.activeLayer=S.doc.layers[0].id});renderLayers();return}
+    const dl=t.closest('[data-layer-delete]');if(dl){if(S.doc.layers.length===1)return notify('Keep at least one layer.');const id=dl.dataset.layerDelete,n=S.doc.pages.flatMap(p=>p.items).filter(i=>i.layer===id).length;const go=()=>{mutate(()=>{S.doc.layers=S.doc.layers.filter(l=>l.id!==id);for(const p of S.doc.pages)for(const i of p.items)if(i.layer===id)i.layer=S.doc.layers[0].id;if(S.activeLayer===id)S.activeLayer=S.doc.layers[0].id});renderLayers()};if(!n)go();else askYes(`Its ${n} shape${n===1?'':'s'} move${n===1?'s':''} to “${S.doc.layers.find(l=>l.id!==id).name}”.`,{title:'Delete this layer?',ok:'Delete layer'}).then(y=>{if(y)go()});return}
     if(t.closest('[data-action-layer-add]')){const name=$('newLayer').value.trim()||'Layer '+(S.doc.layers.length+1);mutate(()=>{const l={id:C.uid(),name,visible:true,locked:false,print:true};S.doc.layers.push(l);S.activeLayer=l.id});renderLayers();return}
     if(t.closest('[data-layer-assign]')){setLayer(S.activeLayer);renderLayers();return}
     if(t.closest('[data-layer-preset]')){mutate(()=>{for(const name of['Physical','Logical (L3)','Management','Power','Security systems','Annotations'])if(!S.doc.layers.some(l=>l.name===name))S.doc.layers.push({id:C.uid(),name,visible:true,locked:false,print:true})});renderLayers();return}
@@ -137,7 +137,9 @@ async function boot(){
   applyUiTheme();applyLayoutPrefs();wire();TplLib.init();Quick.init();ReviewUI.init();
   await Packs.loadAll();
   try{const lib=await Store.kvGet('library');if(Array.isArray(lib)&&!S.library.length)S.library=lib}catch{}
-  let doc=null,recovered=false;const ws=await Workspace.restoreLast();
+  let doc=null,recovered=false;let ws=await Workspace.restoreLast();
+  // the quick copy is newer when the browser's storage refused the last save: it is the one to open
+  if(ws)try{const q=localStorage.getItem('port-v3-recovery'),r=q&&JSON.parse(q);if(r&&Date.parse(r.meta?.modified)>Date.parse(ws.doc.meta?.modified||0)+1500)ws={doc:C.migrate(r),id:localStorage.getItem('port-v3-recovery-id')||Workspace.newId()}}catch(err){console.warn('quick copy skipped',err)}
   if(ws){doc=ws.doc;S.docId=ws.id;recovered=true}
   else try{const saved=localStorage.getItem('port-v3-recovery')||localStorage.getItem('port-v2-recovery');if(saved){doc=C.migrate(JSON.parse(saved));recovered=true}}catch(err){console.warn('recovery skipped',err)}
   if(!doc)doc=Templates.build('campus');S.docId??=Workspace.newId();Packs.installDoc(doc);Constraints.upgrade(doc);Quick.prepare(doc);

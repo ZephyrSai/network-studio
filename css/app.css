@@ -525,3 +525,9 @@ details.cat>.catAct{display:flex;justify-content:flex-end;margin:0 0 4px}.catAct
 .chgHead{display:flex;gap:8px;margin:0 0 10px}.chgHead input{flex:1 1 60%;min-width:0}.chgHead select{flex:1 1 40%;min-width:0}
 .chgGrid{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));max-height:min(52vh,460px);overflow:auto;align-content:start;margin:0 0 8px}.chgGrid .stencil.active{border-color:var(--blue-line);background:var(--hover)}.chgGrid>p{grid-column:1/-1}
 .chgBtn{margin-top:4px;width:100%}
+
+/* questions (js/ask.js) */
+dialog.ask{width:min(420px,94vw);padding:18px 18px 14px}dialog.ask h2{font-size:15.5px;margin:0 0 8px;color:var(--strong);overflow-wrap:anywhere}dialog.ask p{margin:0 0 6px;line-height:1.55;overflow-wrap:anywhere}
+.askBtns{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;padding-top:12px}.askBtns .danger{background:#c62828;border-color:#c62828;color:#fff}
+/* narrow windows: a dialog's buttons wrap instead of running off its edge */
+@media (max-width:560px){.dlgBody footer{flex-wrap:wrap}.dlgBody footer .spacer{display:none}.dlgBody footer button{flex:1 1 auto}}
