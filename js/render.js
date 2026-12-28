@@ -3,9 +3,11 @@ let RCTX=null; // context of the scene currently being drawn (for {{field}} subs
 
 function layerOf(n,doc=S.doc){return doc.layers.find(l=>l.id===n.layer)||doc.layers[0]}
 function itemVisible(n,ctx){const L=layerOf(n,ctx.doc);if(L&&L.visible===false)return false;if(ctx.print&&L&&L.print===false)return false;return true}
-function makeCtx(page,{doc=S.doc,interactive=false,print=false,prefix='v',tag=false,fieldPage=null,lite=false}={}){
+// Files that keep layers (Visio, AutoCAD, draw.io) get everything, each hidden layer switched off there too (`all`).
+const exported=(n,ctx)=>ctx.all||itemVisible(n,ctx);
+function makeCtx(page,{doc=S.doc,interactive=false,print=false,all=false,prefix='v',tag=false,fieldPage=null,lite=false}={}){
   const pageIndex=doc.pages.findIndex(p=>p.id===page.id),fg=doc.pages.filter(p=>!p.isBackground),fp=fieldPage||page;
-  return{doc,page,fieldPage:fp,interactive,lite,print,prefix,tag,pageIndex,pageNumber:Math.max(1,fg.findIndex(p=>p.id===fp.id)+1),pageCount:fg.length,byId:new Map(page.items.map(n=>[n.id,n])),colors:colorMap(doc,page),bg:page.bg||'#ffffff',dim:interactive?S.filterFn:null,analysis:interactive?S.analysis:null}}
+  return{doc,page,fieldPage:fp,interactive,lite,print,all,prefix,tag,pageIndex,pageNumber:Math.max(1,fg.findIndex(p=>p.id===fp.id)+1),pageCount:fg.length,byId:new Map(page.items.map(n=>[n.id,n])),colors:colorMap(doc,page),bg:page.bg||'#ffffff',dim:interactive?S.filterFn:null,analysis:interactive?S.analysis:null}}
 
 // ---------- {{field}} substitution ----------
 function resolveLabel(owner,l,ctx=RCTX){
@@ -65,9 +67,9 @@ function drawItem(n,g,ctx,page,defs,before,d){
   else if(n.kind==='table')drawTable(n,g,ctx);
   else if(n.kind==='legend')drawLegend(n,g,ctx,page);
   for(const l of n.labels||[])if(!Shapes.labelHidden(n,l))drawLabel(n,l,g,ctx);
-  if(n.kind==='node')drawDataLines(n,g,ctx)}
+  if(n.kind==='node'){drawDataLines(n,g,ctx);drawCount(n,g,ctx)}}
 function drawScene(parent,page,ctx){
-  RCTX=ctx;const list=page.items.filter(n=>itemVisible(n,ctx)),ordered=sceneOrder(list,page),defs=el('defs',{},parent),style=ctx.doc.display?.jumpStyle||'arc',jumps=style==='none'?null:Conn.jumpIndex();sceneBg(list,ctx);
+  RCTX=ctx;const list=page.items.filter(n=>exported(n,ctx)),ordered=sceneOrder(list,page),defs=el('defs',{},parent),style=ctx.doc.display?.jumpStyle||'arc',jumps=style==='none'?null:Conn.jumpIndex();sceneBg(list,ctx);
   for(const n of ordered){const g=itemG(n,ctx,parent);let path;if(n.kind==='edge'){Conn.placeLabels(n);path=Conn.path(n,jumps?jumps.near(n):[],style);jumps?.add(n)}drawItem(n,g,ctx,page,defs,null,path)}
   RCTX=null}
 
@@ -125,6 +127,9 @@ function rackOf(n,page){return Shapes.rackItems[n.type]?Racks.rackOf(n,page.item
 
 // Fields shown under a device label: the document-wide ones plus the device's own (Show on drawing).
 function shownFields(n,display){const g=display?.fields||[],own=n.showFields;return own?.length?[...new Set([...g,...own])]:g}
+// A shape that stands for several devices says so, unless its name already does.
+function drawCount(n,g,ctx){const k=Core.countOf(n);if(k<2||Core.nameCount(n)===k||!Shapes.isDevice(n)||Shapes.rackItems[n.type])return;const b=Core.box(n),t='×'+k,size=11,w=Core.textWidth(t,size,true)+10,x=b.x+b.w-w*.45,y=b.y-6;
+  el('rect',{x,y,width:w,height:17,rx:8.5,fill:'#334155',stroke:ctx.bg||'#ffffff','stroke-width':1.5,'pointer-events':'none'},g);const s=el('text',{x:x+w/2,y:y+12.5,'text-anchor':'middle','font-family':Core.FONT,'font-size':size,'font-weight':700,fill:'#ffffff','pointer-events':'none'},g);s.textContent=t}
 function drawDataLines(n,g,ctx){
   const keys=shownFields(n,ctx.doc.display);if(!keys.length||!Shapes.isDevice(n)||Shapes.rackItems[n.type]||!n.labels?.length)return;
   const named=ctx.doc.display?.prefixFields,vals=keys.filter(k=>n.data?.[k]!==undefined&&n.data[k]!==null&&String(n.data[k]).trim()!=='').map(k=>named?`${ctx.doc.fields?.find(f=>f.key===k)?.label||k}: ${n.data[k]}`:n.data[k]);if(!vals.length)return;
@@ -142,7 +147,7 @@ function drawZone(n,g,ctx){
 }
 
 function drawTextItem(n,g,ctx){
-  if(n.target){const tgt=ctx.byId.get(n.target);if(tgt&&itemVisible(tgt,ctx)){const c=[n.x+n.w/2,n.y+n.h/2],tb=Core.box(tgt),tc=[tb.x+tb.w/2,tb.y+tb.h/2];const a=Conn.boundaryPoint({...n,display:''},tc),b=Conn.boundaryPoint(tgt,c);el('path',{d:`M${a[0]} ${a[1]}L${b[0]} ${b[1]}`,stroke:n.stroke||'#64748b','stroke-width':1.3,fill:'none'},g);el('circle',{cx:b[0],cy:b[1],r:3,fill:n.stroke||'#64748b'},g)}}
+  if(n.target){const tgt=ctx.byId.get(n.target);if(tgt&&(itemVisible(tgt,ctx)||ctx.all&&tgt.layer===n.layer)){const c=[n.x+n.w/2,n.y+n.h/2],tb=Core.box(tgt),tc=[tb.x+tb.w/2,tb.y+tb.h/2];const a=Conn.boundaryPoint({...n,display:''},tc),b=Conn.boundaryPoint(tgt,c);el('path',{d:`M${a[0]} ${a[1]}L${b[0]} ${b[1]}`,stroke:n.stroke||'#64748b','stroke-width':1.3,fill:'none'},g);el('circle',{cx:b[0],cy:b[1],r:3,fill:n.stroke||'#64748b'},g)}}
   if(n.fill||n.stroke)el('rect',{x:n.x,y:n.y,width:n.w,height:n.h,rx:n.rx??6,fill:n.fill||'none',stroke:n.stroke||'none','stroke-width':n.strokeWidth??1,'stroke-dasharray':n.dash||null},g);
   hitRect(n,g,ctx,n.x,n.y)}
 

@@ -14,7 +14,7 @@ const RULE_CAT={pieces:'connectivity',unattached:'connectivity',dangling:'connec
   freelabel:'labels',mismatch:'labels',labelonly:'labels',placeholder:'labels',
   dupname:'data',dupid:'data',duphost:'data',dupip:'data',ipfmt:'data',hostfmt:'data',subnet:'data',netaddr:'data',gw:'data',cidr:'data',cidrnet:'data',gwout:'data',vlan:'data',
   labeloverlap:'readability',linkoverlap:'readability',hiddentext:'readability',tinytext:'readability',through:'readability',offpage:'readability',overlap:'readability',
-  overlapnet:'design',poe:'design',rack:'design',util:'design',spof:'design',bridge:'design'};
+  overlapnet:'design',poe:'design',length:'design',rack:'design',util:'design',spof:'design',bridge:'design'};
 const catOf=rule=>RULE_CAT[rule]||'design';
 const key=i=>`${i.rule}|${[...new Set(i.ids)].sort().join(',')}|${i.sub??''}`;
 const GENERIC=/^(top|right|bottom|left|edge \d+|port \d+)$/i,NEAR=24;

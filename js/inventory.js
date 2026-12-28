@@ -20,7 +20,7 @@ function catalog(){const zone=(n,p)=>Analysis.zoneOf(n,p),cols=[
   const known=new Set(S.doc.fields.map(f=>f.key));for(const p of S.doc.pages)for(const n of p.items)if(n.kind==='node')for(const k of Object.keys(n.data||{}))if(!known.has(k)){known.add(k);cols.push({id:'f:'+k,label:k+' (custom)',get:x=>x.data?.[k]??'',edit:k,custom:true})}
   return cols}
 // Columns that are unique per device make no sense when counting identical rows.
-const UNIQUE=new Set(['name','f:hostname','f:ip','f:mgmtIp','f:serial','f:mac','peers','links','rack','f:notes']);
+const UNIQUE=new Set(['name','f:hostname','f:ip','f:mgmtIp','f:serial','f:mac','peers','links','rack','f:notes','f:qty']);
 function build(cfg){const cat=catalog();let cols=cfg.cols.map(id=>cat.find(c=>c.id===id)).filter(Boolean);if(cfg.group==='bom'){cols=cols.filter(c=>!UNIQUE.has(c.id));if(!cols.length)cols=[cat.find(c=>c.id==='type')]}const all=devicesIn(cfg.scope),rows=(cfg.group==='bom'?Analysis.billable(all):all).map(({p,n})=>({n,p,vals:cols.map(c=>String(c.get(n,p)??''))}));
   const q=(cfg.filter||'').toLowerCase().trim(),flt=q?rows.filter(r=>r.vals.some(v=>v.toLowerCase().includes(q))):rows,si=cols.findIndex(c=>c.id===cfg.sort);
   if(si>=0)flt.sort((a,b)=>a.vals[si].localeCompare(b.vals[si],undefined,{numeric:true}));

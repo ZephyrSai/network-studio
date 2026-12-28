@@ -7,7 +7,7 @@ let ctxMemo=null;const ctxOf=n=>{const p=pageOfItem(n)||pg();if(ctxMemo?.p===p&&
 const nameOf=n=>{if(!n)return'';const l=n.labels?.[0];const t=l?String(l.text??'').includes('{{')?resolveLabel(n,l,ctxOf(n)):l.text??'':'';return String(t||n.data?.hostname||(n.kind==='zone'?'Zone':Shapes.nameOf(n.type))||n.kind||'').replace(/\n/g,' ')};
 const pageOfItem=n=>S.doc.pages.find(p=>p.items.includes(n));
 const tier=n=>Stencils?.shapes?.[n.type]?.tier??(Shapes.rackItems[n.type]?3:5);
-const DEFAULT_POE={camera:6.5,domecamera:7,ptzcamera:25,anpr:12,thermal:12,wap:15,ipphone:5,accesscontrol:8,intercom:10,sensor:3,iotgateway:8,display:25,thinclient:12};
+const DEFAULT_POE={camera:6.5,bulletcamera:8,domecamera:7,turretcamera:8,fisheyecamera:10,multicamera:25,doorcontroller:13,cardreader:5,biometric:12,ptzcamera:25,anpr:12,thermal:12,wap:15,ipphone:5,accesscontrol:8,intercom:10,sensor:3,iotgateway:8,display:25,thinclient:12};
 const RECORDER=new Set(['nvr','rk-nvr']),STORE=new Set(['storage','rk-storage','nas']),SERVER=new Set(['server','rackserver','appserver','vm','rk-server','rk-server2']);
 // End devices use the network, they don't carry it: a server with two network cards is not a way from one switch to the other.
 const END=new Set(['server','rackserver','blade','storage','nas','database','webserver','mailserver','fileserver','appserver','dnsserver','backup','workstation','laptop','thinclient','printer','display','kiosk','videowall','nvr','rk-server','rk-server2','rk-blade','rk-storage','rk-nvr',...C.CAMERAS]);
@@ -101,6 +101,13 @@ function poe(page){const G=graph(page,true),rows=new Map(),open=new Map(),carrie
   for(const[id,list]of open){const n=G.byId.get(id),can=list.some(r=>r.budget)?list.filter(r=>r.budget):list;if(can.some(r=>r.loads.includes(n)))continue;take(can.reduce((a,b)=>(b.budget||0)-b.draw>(a.budget||0)-a.draw?b:a),n)}
   return[...rows.values()].filter(r=>r.count||r.budget).map(r=>({...r,pct:r.budget?r.draw/r.budget*100:null}))}
 
+// Twisted pair by what the media says, else by a link type that is copper unless told otherwise.
+const COPPER=/\bcat\s*\.?\s*[5-8]|\b[usf]\/?[uf]?tp\b|copper|rj-?45|twisted/i;
+const isCopper=e=>!FIBRE.test(e.data?.media||'')&&(COPPER.test(e.data?.media||'')||['eth','mgmt','ha'].includes(e.linkType));
+// Ethernet over copper reaches 100 m, and 10G over Cat 6 (not 6A) 55 m.
+function reach(e){if(!isCopper(e))return null;const each=Shapes.speedMbps(String(e.data?.speed||'').replace(/^\s*\d+\s*[x×*]\s*(?=\d)/,''));return each>=10000&&/\bcat\s*\.?\s*6(?!\s*a|\d)/i.test(e.data?.media||'')?{max:55,why:'10G over Cat 6 reaches 55 m; Cat 6A reaches 100 m'}:{max:100,why:'Ethernet over copper reaches 100 m; use fibre or a switch on the way'}}
+const metres=e=>{const v=num(e,'length');return v>0?v:null},mText=v=>+v.toFixed(1)+' m';
+
 // ---------- racks ----------
 function racks(page){return page.items.filter(n=>n.type==='rack').map(r=>{const eq=Racks.contents(r,page.items),extras=Racks.extras(r,page.items),used=eq.reduce((s,n)=>s+Math.round(n.h/Shapes.RU),0),power=eq.reduce((s,n)=>s+(num(n,'power')||0),0);
   const overlaps=[];for(let i=0;i<eq.length;i++)for(let j=i+1;j<eq.length;j++){const a=C.box(eq[i]),b=C.box(eq[j]);if(a.y<b.y+b.h-1&&a.y+a.h>b.y+1)overlaps.push([eq[i],eq[j]])}
@@ -129,6 +136,7 @@ function check(doc){
     for(const n of page.items){
       // loose ends, self-connections and content off the page are Checks rules (with fixes)
       if(n.kind==='edge')for(const k of['from','to'])if(n[k]&&!Conn.resolveEnd(n,k,byId))add('error',page,n.id,'Connector is attached to a device or port that no longer exists.','broken',k);
+      if(n.kind==='edge'){const m=metres(n),r=m&&reach(n);if(r&&m>r.max){const end=k=>n[k]&&byId.get(n[k].node),a=end('from'),b=end('to');add('warning',page,n.id,`${a&&b?`The cable from “${nameOf(a)}” to “${nameOf(b)}”`:'A cable'} is ${mText(m)} long. ${r.why}.`,'length')}}
       if(n.kind!=='node'||!Shapes.isDevice(n))continue;
       const nm=nameOf(n),h=(n.data?.hostname||'').trim();
       if(h){const k=h.toLowerCase();const o=hostnames.get(k);if(!o)hostnames.set(k,n);else if(!linkedTo(n,o))add('error',page,[n.id,o.id],`Duplicate hostname “${h}”.`,'duphost');if(/\s/.test(h))add('info',page,n.id,`Hostname “${h}” contains spaces.`,'hostfmt')}
@@ -170,8 +178,11 @@ function inventory(doc,opt){const fields=doc.fields,cols=['Page','Name','Type','
 // Cables only: a logical flow, a VPN tunnel and a radio link are not pulled, so they are not listed.
 // A cable without an ID is numbered by its place among all links, so numbers already written on cables stay put; one that is taken gets a number after the last.
 const NOT_CABLE=new Set(['logical','vpn','wireless']);
-function cables(doc,opt){const inUse=new Set(doc.pages.flatMap(p=>p.items).filter(e=>e.kind==='edge'&&e.data?.cableId).map(e=>String(e.data.cableId).trim().toUpperCase())),idAt=n=>'C-'+String(n).padStart(3,'0'),cols=['Cable ID','Page','From device','From port','To device','To port','Link type','Speed','Media','VLANs','Label'],rows=[];let k=0,spare=doc.pages.reduce((s,p)=>s+p.items.filter(e=>e.kind==='edge').length,0);const idFor=n=>{let id=idAt(n);while(inUse.has(id))id=idAt(++spare);return id};
-  for(const p of opt?.currentOnly?[pg()]:doc.pages){const byId=new Map(p.items.map(n=>[n.id,n]));for(const e of p.items){if(e.kind!=='edge')continue;k++;if(NOT_CABLE.has(e.linkType))continue;const end=key=>{const r=e[key],n=r&&byId.get(r.node);if(!n)return['(unconnected)',''];const port=r.port&&n.ports?.find(q=>q.id===r.port);return[nameOf(n),(key==='from'?e.fromIf:e.toIf)||(port&&!/^(top|right|bottom|left|edge \d+)$/i.test(port.name)?port.name:'')]};const[a,ap]=end('from'),[b,bp]=end('to');rows.push([e.data?.cableId||idFor(k),p.name,a,ap,b,bp,Shapes.linkTypes[e.linkType]?.name||'Custom',e.data?.speed||'',e.data?.media||'',e.data?.vlans||'',(e.labels||[]).map(l=>resolveLabel(e,l)).join(' ')])}}return{title:'Cable schedule',columns:cols,rows}}
+function cables(doc,opt){const inUse=new Set(doc.pages.flatMap(p=>p.items).filter(e=>e.kind==='edge'&&e.data?.cableId).map(e=>String(e.data.cableId).trim().toUpperCase())),idAt=n=>'C-'+String(n).padStart(3,'0'),cols=['Cable ID','Page','From device','From port','To device','To port','Link type','Speed','Media','Length (m)','VLANs','Label'],rows=[],sums=new Map();let k=0,spare=doc.pages.reduce((s,p)=>s+p.items.filter(e=>e.kind==='edge').length,0);const idFor=n=>{let id=idAt(n);while(inUse.has(id))id=idAt(++spare);return id};
+  for(const p of opt?.currentOnly?[pg()]:doc.pages){const byId=new Map(p.items.map(n=>[n.id,n]));for(const e of p.items){if(e.kind!=='edge')continue;k++;if(NOT_CABLE.has(e.linkType))continue;const end=key=>{const r=e[key],n=r&&byId.get(r.node);if(!n)return['(unconnected)',''];const port=r.port&&n.ports?.find(q=>q.id===r.port);return[nameOf(n),(key==='from'?e.fromIf:e.toIf)||(port&&!/^(top|right|bottom|left|edge \d+)$/i.test(port.name)?port.name:'')]};const[a,ap]=end('from'),[b,bp]=end('to'),len=metres(e),kind=e.data?.media||Shapes.linkTypes[e.linkType]?.name||'Custom',sum=sums.get(kind)||{m:0,with:0,all:0};sums.set(kind,sum);sum.all++;if(len){sum.m+=len;sum.with++}rows.push([e.data?.cableId||idFor(k),p.name,a,ap,b,bp,Shapes.linkTypes[e.linkType]?.name||'Custom',e.data?.speed||'',e.data?.media||'',len??'',e.data?.vlans||'',(e.labels||[]).map(l=>resolveLabel(e,l)).join(' ')])}}
+  // how much of each cable to order, once lengths are filled in
+  if([...sums.values()].some(s=>s.with))for(const[kind,s]of sums)rows.push(['Total',s.with===s.all?`${s.all} cable${s.all===1?'':'s'}`:`${s.with} of ${s.all} cables have a length`,'','','','','','',kind,+s.m.toFixed(1),'','']);
+  return{title:'Cable schedule',columns:cols,rows}}
 // One line per type, vendor, model and price, so a price is only ever used for the devices that carry it; the total says how many have none.
 // A rack unit linked to a listed device is that device, and “×24” is 24 of them.
 function billable(list){const ids=new Set(list.map(x=>x.n.id));return list.filter(x=>!x.n.ref||!ids.has(x.n.ref))}
