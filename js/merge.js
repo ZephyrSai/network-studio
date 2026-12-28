@@ -121,6 +121,8 @@ function insertPages(target,src,o={}){
   if(!bgT)for(const id of new Set(list.map(p=>p.background).filter(Boolean))){const sp=src.pages.find(p=>p.id===id);if(!sp)continue;const np=clone(sp);np.name=uniqueName(target,np.name);pmap.set(id,np.id);bgs.push(np)}
   for(const sp of list){const np=clone(sp);np.name=uniqueName({pages:[...target.pages,...pages]},o.prefix&&!sp.name.startsWith(o.prefix)?o.prefix+sp.name:sp.name);np.background=sp.background?bgT?.id||pmap.get(sp.background)||null:null;pages.push(np)}
   if(!pages.length)return null;
+  // links between the pages that came along follow them; a link to a page left behind goes
+  const moved=new Map(list.map((sp,i)=>['#page:'+sp.id,'#page:'+pages[i].id]));for(const p of[...pages,...bgs])for(const n of p.items)if(n.url?.startsWith('#page:')){const to=moved.get(n.url);if(to)n.url=to;else delete n.url}
   prepare(target,src,[...pages,...bgs].flatMap(p=>p.items),{...o,allVlans:!o.page},report);
   const after=Math.min(o.after??target.pages.length-1,target.pages.length-1);target.pages.splice(after+1,0,...pages);target.pages.push(...bgs);
   return{pages,backgrounds:bgs,report}}

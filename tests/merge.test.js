@@ -117,3 +117,8 @@ test('devices whose IP is taken get the next free address in the same subnet, sk
   const t=office('T');const src=C.newDoc('Kit'),p=src.pages[0];const cam=C.node('camera',0,0,'Cam');cam.data={ip:'192.168.10.61'};const nvr=C.node('nvr',100,0,'NVR');nvr.data={ip:'192.168.10.60'};const gw=C.node('camera',200,0,'Cam2');gw.data={ip:'192.168.10.1'};p.items.push(cam,nvr,gw);
   const r=Merge.insert(t,t.pages[0],src,{});const ips=r.items.map(n=>n.data.ip);
   assert.deepEqual(ips,['192.168.10.62','192.168.10.63','192.168.10.3'],'.1 is the gateway and .2 the switch, so Cam2 gets .3');assert.equal(r.report.readdressed,3);assert.equal(r.report.ipClashes,0)});
+
+test('links between inserted pages follow them; a link to a page left behind goes',()=>{
+  const src=C.newDoc('S'),a=src.pages[0],b=C.page('Rack');src.pages.push(b);const n=(p,url)=>{const x=C.node('server',10,10,'N');x.url=url;p.items.push(x);return x};n(a,'#page:'+b.id);n(b,'#page:'+a.id);n(a,'https://example.com');
+  const t=C.newDoc('T'),r=Merge.insertPages(t,src,{});assert.equal(r.pages[0].items[0].url,'#page:'+r.pages[1].id);assert.equal(r.pages[1].items[0].url,'#page:'+r.pages[0].id);assert.equal(r.pages[0].items[1].url,'https://example.com');
+  const one=Merge.insertPages(C.newDoc('U'),src,{page:a.id});assert.equal(one.pages[0].items[0].url,undefined)});
