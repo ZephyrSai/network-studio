@@ -26,3 +26,6 @@ test('older drawings go through the same gate',()=>{const v2={version:2,name:'ol
   const v1={nodes:[{id:'n',type:'router',x:0,y:0,w:60,h:60,label:'R',lx:0,ly:80,color:BAD,ports:[]}],edges:[]};assert.ok(!markup(C.migrate(v1).pages[0].items[0].stroke))});
 
 test('the page itself only allows the app\'s own scripts, and has none inline',()=>{const h=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8'),csp=/http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(h);assert.ok(csp);assert.match(csp[1],/script-src 'self';/);assert.ok(!/script-src[^;]*unsafe/.test(csp[1]));assert.ok(h.indexOf('Content-Security-Policy')<h.indexOf('<link'),'before anything is loaded');assert.ok(!/\son\w+=/i.test(h.replace(/<!--[\s\S]*?-->/g,'')),'no inline handlers');assert.ok(!/<script(?![^>]*\ssrc=)/i.test(h),'no inline scripts')});
+
+test('scripts are deferred: with a policy in the page the browser no longer fetches ahead, and would load them one after another',()=>{
+  const tags=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').match(/<script[^>]*>/g);assert.ok(tags.length>40);for(const t of tags)assert.match(t,/^<script defer src="js\//)});
