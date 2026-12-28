@@ -101,3 +101,19 @@ test('validate checks what a rack unit keeps of its shape: same image rule, real
   assert.ok(run(good));assert.ok(run({type:'vs-a',w:1,h:1}),'the shape may have had no labels or ports');
   assert.throws(()=>run({...good,image:'https://example.com/a.png'}),/embedded images/);assert.throws(()=>run({...good,image:{}}),/embedded images/);for(const bad of[{...good,w:-5},{...good,h:0},{...good,w:'64'},{...good,type:5},{...good,type:''},{...good,labels:'x'},{...good,labels:[{text:'A',x:'1',y:2,size:12}]},{...good,labels:[{text:'A',x:1,y:2,size:0}]},{...good,ports:[{x:0,y:0}]},{...good,ports:[{id:'p',x:'a',y:0}]},{...good,rotation:'r'}])assert.throws(()=>run(bad),/Invalid rack unit/,JSON.stringify(bad));
   assert.throws(()=>run(5),/Invalid rack unit/)});
+
+test('IPv6: reading, writing the RFC 5952 way, and telling addresses from what only looks like one',()=>{const t=s=>{const v=Core.ip2int(s);return v==null?null:Core.int2ip(v)};
+  for(const[a,b]of[['2001:0DB8:0000:0000:0000:0000:0000:0001','2001:db8::1'],['2001:db8:0:1:1:1:1:1','2001:db8:0:1:1:1:1:1'],['2001:0:0:1:0:0:0:1','2001:0:0:1::1'],['2001:db8:0:0:1:0:0:1','2001:db8::1:0:0:1'],['::','::'],['::1','::1'],['fe80::','fe80::'],['fe80::1%eth0','fe80::1'],['64:ff9b::192.0.2.33','64:ff9b::c000:221'],['1:2:3:4:5:6:7:8','1:2:3:4:5:6:7:8']])assert.equal(t(a),b,a);
+  for(const bad of['2001:db8','1:2:3:4:5:6:7','1:2:3:4:5:6:7:8:9','1::2::3','12345::','g::1',':1','1:2:3:4:5:6:7::8',':::','','::1.2.3.400','00:1a:2b:3c:4d:5e'])assert.equal(Core.ip2int(bad),null,bad);
+  assert.equal(typeof Core.ip2int('10.0.0.1'),'number');assert.equal(typeof Core.ip2int('::1'),'bigint');
+  assert.deepEqual(Core.ipsIn('v4 10.0.0.1/24, v6 2001:db8::5/64 and fe80::1%Vlan10; [2001:db8::9]:443.'),['10.0.0.1','2001:db8::5','fe80::1','2001:db8::9']);
+  assert.deepEqual(Core.ipsIn('MAC 00:1a:2b:3c:4d:5e, WWN 50:06:01:60:3b:a0:11:22, at 12:30:45, std::vector, ::, 1:2'),[],'none of these is an address');
+  assert.equal(Core.mapIps('a 10.0.0.1/24 b 2001:DB8::1/64.',(ip,bits)=>ip.includes(':')?'X'+bits:null),'a 10.0.0.1/24 b X/64.');
+  assert.ok(Core.linkLocal(Core.ip2int('fe80::1')));assert.ok(Core.linkLocal(Core.ip2int('febf::1')));assert.ok(!Core.linkLocal(Core.ip2int('fec0::1')));assert.ok(!Core.linkLocal(Core.ip2int('10.0.0.1')))});
+
+test('IPv6 subnets, and fields holding both kinds',()=>{const c=Core.cidr('2001:db8:20::5/64');assert.equal(c.text,'2001:db8:20::/64');assert.equal(Core.int2ip(c.first),'2001:db8:20::1');assert.equal(Core.int2ip(c.last),'2001:db8:20:0:ffff:ffff:ffff:ffff');assert.equal(c.hostsText,'2^64');assert.equal(c.maskText,'/64');
+  assert.ok(Core.inCidr(Core.ip2int('2001:db8:20::ff'),c));assert.ok(!Core.inCidr(Core.ip2int('2001:db8:21::1'),c));assert.ok(!Core.inCidr(Core.ip2int('10.0.0.1'),c));assert.ok(!Core.inCidr(Core.ip2int('::5'),Core.cidr('0.0.0.0/0')),'an IPv6 address is never in an IPv4 subnet');assert.ok(!Core.inCidr(null,c));
+  const p=Core.cidr('2001:db8::/127');assert.deepEqual([Core.int2ip(p.first),Core.int2ip(p.last),p.hostsText],['2001:db8::','2001:db8::1','2']);assert.equal(Core.cidr('2001:db8::/126').hostsText,'3');assert.equal(Core.cidr('::1/129'),null);assert.equal(Core.cidr('::/0').text,'::/0');
+  assert.deepEqual(Core.cidrs('10.1.0.0 / 24, 2001:db8::/64;10.2.0.0/16').map(x=>x.text),['10.1.0.0/24','2001:db8::/64','10.2.0.0/16']);assert.deepEqual(Core.notCidrs('10.1.0.0/24, 2001:db8::/200 x'),['2001:db8::/200','x']);assert.deepEqual(Core.cidrs(null),[])});
+
+test('device lists: a separate IPv6 column joins the address; the same one twice is kept once',()=>{const X=sandbox(),r=X.Builder.fromCSV('name,primary_ip4,primary_ip6\nSW1,10.0.0.1/24,2001:db8::1/64\nSW2,,2001:db8::2/64\nSW3,10.0.0.3/24,','');assert.deepEqual(r.devices.map(d=>d.data.ip),['10.0.0.1/24, 2001:db8::1/64','2001:db8::2/64','10.0.0.3/24']);assert.ok(r.devices.every(d=>!('ip6'in d.data)&&!('x_primary_ip6'in d.data)))});

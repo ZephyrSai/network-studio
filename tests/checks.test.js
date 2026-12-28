@@ -109,3 +109,9 @@ test('self-connection: only when both ends share a point; a stack cable between 
 test('a loose end is not offered a background panel to attach to, only the shapes on it',()=>{const{d,items}=doc();const P=dev(items,'switch',0,0,'Building');P.w=800;P.h=600;const a=dev(items,'switch',100,100,'SW-01');dev(items,'server',300,100,'SRV-1');
   link(items,a,null,[[184,140],[500,400]]);let f=rules(d,'dangling');assert.match(f[0].message,/stops at “Building”/,'it holds two shapes: not a panel yet');
   dev(items,'server',300,300,'SRV-2');f=rules(d,'dangling');assert.match(f[0].message,/loose end/,'now it holds three');assert.deepEqual(f[0].fixes.map(x=>x.id),['delete'])});
+
+test('a label showing an IPv6 address is held against the data, however it is written; fixes touch only that address',()=>{const{d,items}=doc();const a=dev(items,'switch',100,100,'SW-01\n2001:DB8::1',{ip:'10.0.0.1, 2001:db8:0::1'});assert.equal(rules(d,'mismatch').length,0,'the same address in other spelling');
+  a.labels[0].text='SW-01\n2001:db8::12';let f=rules(d,'mismatch');assert.equal(f.length,1);assert.match(f[0].message,/shows 2001:db8::12.*is 2001:db8:0::1/);Checks.apply(d,f[0],'useLabel');assert.equal(a.data.ip,'10.0.0.1, 2001:db8::12');
+  a.labels[0].text='SW-01\n2001:db8::1';Checks.apply(d,rules(d,'mismatch')[0],'useData');assert.equal(a.labels[0].text,'SW-01\n2001:db8::12');
+  const b=dev(items,'server',400,100,'SRV\n2001:db8::4',{ip:'10.0.0.4'});f=rules(d,'labelonly');assert.equal(f.length,1);assert.match(f[0].message,/no IPv6 address/);Checks.apply(d,f[0],'useLabel');assert.equal(b.data.ip,'10.0.0.4, 2001:db8::4');
+  const z=C.zone('LAN 2001:db8:7::/64',50,400,300,200);z.data={subnet:'10.0.0.0/24, 2001:db8:8::/64'};items.push(z);f=rules(d,'mismatch');assert.equal(f.length,1);Checks.apply(d,f[0],'useLabel');assert.equal(z.data.subnet,'10.0.0.0/24, 2001:db8:7::/64');assert.equal(rules(d,'mismatch').length,0)});

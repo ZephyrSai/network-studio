@@ -276,3 +276,24 @@ test('CCTV calculator: one line per kind, totals and report agree',()=>{
   const o={days:30,spare:10,size:10,raid:'raid5',hot:0},t=Cctv.totals(rows,o);assert.equal(t.cams,13);assert.ok(Math.abs(t.tb-Cctv.storageTB(t.live,30))<1e-9);const rep=Cctv.report(rows,o);assert.ok(rep.rows.every(r=>r.length===rep.columns.length));assert.equal(rep.rows[2][1],13)});
 
 test('fields added since a drawing was made go where a new drawing has them, and custom ones stay',()=>{const d=C.newDoc('old');d.fields=d.fields.filter(f=>!['resolution','fps','codec','recHours','qty'].includes(f.key));d.fields.push({key:'x_asset',label:'Asset'});const v=C.validate(JSON.parse(JSON.stringify(d)));eq(v.fields.map(f=>f.key),[...C.FIELDS.map(f=>f.key),'x_asset'])});
+
+test('IPv6 and IPv4 side by side: next free, assigning what is missing, the plan and its report',()=>{const[d,p]=doc(),z=zone(p,'Users',0,0,900,600,{subnet:'10.0.0.0/24, 2001:db8:20::/64',gateway:'10.0.0.1, 2001:db8:20::1',vlan:20});
+  const a=dev(p,'switch',100,60,'SW',{ip:'10.0.0.2, 2001:db8:20::2'}),b=dev(p,'workstation',100,200,'PC-1',{ip:'10.0.0.3'}),c=dev(p,'workstation',300,200,'PC-2',{ip:'fe80::5'}),e=dev(p,'workstation',500,200,'PC-3');
+  assert.equal(A.nextFreeIp(e,p),'10.0.0.4, 2001:db8:20::3');
+  const plan=A.assignPlan(z,p);eq(plan.picks.map(x=>[A.nameOf(x.n),x.ip,x.added]),[['PC-1','10.0.0.3, 2001:db8:20::3',1],['PC-2','fe80::5, 10.0.0.4, 2001:db8:20::4',2],['PC-3','10.0.0.5, 2001:db8:20::5',2]]);assert.equal(plan.left,0);
+  eq(A.ipPlan(d).map(r=>[r.cidr.text,r.used,r.next]),[['10.0.0.0/24',3,'10.0.0.4'],['2001:db8:20::/64',2,'2001:db8:20::3']]);
+  d.vlans=[{id:20,name:'Users',subnet:'10.0.0.0/24'},{id:30,name:'v6 only',subnet:'2001:db8:30::/120',gateway:'2001:db8:30::1'}];
+  eq(A.ipReport(d).rows,[['Page 1','Users',20,'10.0.0.0/24','255.255.255.0','10.0.0.1',254,3,'1.2%','10.0.0.4'],['Page 1','Users',20,'2001:db8:20::/64','/64','2001:db8:20::1','2^64',2,'','2001:db8:20::3'],['','(VLAN registry) v6 only',30,'2001:db8:30::/120','/120','2001:db8:30::1','255',1,'0.4%','2001:db8:30::2']]);
+  // a full IPv4 subnet still hands out IPv6
+  const[,q]=doc(),s=zone(q,'P2P',0,0,600,600,{subnet:'10.9.0.0/30, 2001:db8:9::/126'});for(let i=0;i<4;i++)dev(q,'router',20,20+140*i,'R'+i);const t=A.assignPlan(s,q);eq(t.picks.map(x=>x.ip),['10.9.0.1, 2001:db8:9::1','10.9.0.2, 2001:db8:9::2','2001:db8:9::3']);assert.equal(t.left,2)});
+
+test('design check on IPv6: duplicates however they are written, wrong subnet, gateways and overlapping prefixes',()=>{const[d,p]=doc();const run=r=>A.check(d).filter(i=>i.rule===r).map(i=>i.message);
+  const z=zone(p,'Users',0,0,900,600,{subnet:'10.0.0.0/24, 2001:db8:20::/64',gateway:'10.0.0.1, 2001:db8:20::1'});
+  const a=dev(p,'switch',100,60,'SW',{ip:'2001:db8:20::2, fe80::1'}),b=dev(p,'server',100,260,'SRV',{ip:'2001:DB8:20:0:0:0:0:2, fe80::1'});
+  assert.equal(run('dupip').length,1,'one clash; fe80::1 on both is normal');for(const r of['ipfmt','subnet','gwout','cidr','cidrnet','netaddr'])assert.deepEqual([...run(r)],[],r);
+  b.data.ip='2001:db8:21::9';assert.match(run('subnet')[0],/SRV: 2001:db8:21::9 is outside zone “Users” subnet 2001:db8:20::\/64/);b.data.ip='2001:db8:20::';assert.match(run('netaddr')[0],/anycast/);b.data.ip='2001:db8:20::zz';assert.match(run('ipfmt')[0],/not a valid IP address/);b.data.ip='2001:db8:20::1';assert.equal(run('gw').length,1);b.data.ip='2001:db8:20::7';
+  z.data.gateway='10.0.0.1, 2001:db8:99::1';eq(run('gwout'),['Zone “Users”: gateway 2001:db8:99::1 is not inside 10.0.0.0/24 or 2001:db8:20::/64.']);z.data.gateway='fe80::1';assert.equal(run('gwout').length,0,'a link-local gateway is usual');z.data.gateway='';
+  zone(p,'Servers',1000,0,500,500,{subnet:'2001:db8:20::/60'});eq(run('overlapnet'),['Subnets overlap: 2001:db8:20::/60 (Servers) and 2001:db8:20::/64 (Users).']);
+  z.data.subnet='10.0.0.0/24, 2001:db8:20::/640';eq(run('cidr'),['Zone “Users”: “2001:db8:20::/640” is not a valid CIDR subnet.']);z.data.subnet='10.0.0.0/24, 2001:db8:20::5/64';assert.match(run('cidrnet')[0],/2001:db8:20::5\/64 is not the network address \(did you mean 2001:db8:20::\/64\?\)/);
+  // a zone with IPv4 only says nothing about IPv6 addresses in it
+  z.data.subnet='10.0.0.0/24';assert.equal(run('subnet').length,0)});

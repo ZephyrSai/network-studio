@@ -122,3 +122,9 @@ test('links between inserted pages follow them; a link to a page left behind goe
   const src=C.newDoc('S'),a=src.pages[0],b=C.page('Rack');src.pages.push(b);const n=(p,url)=>{const x=C.node('server',10,10,'N');x.url=url;p.items.push(x);return x};n(a,'#page:'+b.id);n(b,'#page:'+a.id);n(a,'https://example.com');
   const t=C.newDoc('T'),r=Merge.insertPages(t,src,{});assert.equal(r.pages[0].items[0].url,'#page:'+r.pages[1].id);assert.equal(r.pages[1].items[0].url,'#page:'+r.pages[0].id);assert.equal(r.pages[0].items[1].url,'https://example.com');
   const one=Merge.insertPages(C.newDoc('U'),src,{page:a.id});assert.equal(one.pages[0].items[0].url,undefined)});
+
+test('IPv6 prefixes move and follow like IPv4 ones; both kinds in one field',()=>{const v6=(name,n)=>{const d=office(name),z=d.pages[0].items.find(x=>x.kind==='zone');z.data.subnet+=', 2001:db8:10::/64';z.data.gateway+=', 2001:db8:10::1';for(const x of d.pages[0].items)if(x.data?.ip)x.data.ip+=', 2001:db8:10::'+x.data.ip.split('.')[3];return d};
+  const t=v6('Target'),src=v6('Template'),r=Merge.insert(t,t.pages[0],src,{place:'below'}),by=n=>r.items.find(x=>x.labels?.[0]?.text===n);
+  assert.deepEqual(r.report.subnets,[['192.168.10.0/24','192.168.11.0/24'],['2001:db8:10::/64','2001:db8:10:1::/64']]);const z=r.items.find(x=>x.kind==='zone');assert.equal(z.data.subnet,'192.168.11.0/24, 2001:db8:10:1::/64');assert.equal(z.data.gateway,'192.168.11.1, 2001:db8:10:1::1');assert.equal(by('NVR').data.ip,'192.168.11.60, 2001:db8:10:1::60');assert.equal(r.report.ipClashes,0);
+  assert.equal(Merge.parentOf(C.cidr('2001:db8:10:5::/64')).text,'2001:db8:10::/48');assert.equal(Merge.parentOf(C.cidr('2001:db8:10::/48')).text,'2001:db8::/32');
+  const t2=v6('T2'),r2=Merge.insert(t2,t2.pages[0],v6('S2'),{avoidClash:false});assert.equal(r2.report.ipClashes,4)});

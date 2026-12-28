@@ -139,12 +139,31 @@ function migrate(d){
   return validate(out)}
 function v1to2(d){const p=page('Imported drawing'),map=new Map();p.items=d.nodes.map(o=>{const n=node(o.type,o.x,o.y,o.label,o.w,o.h);n.card=o.appearance!=='symbol';n.stroke=o.color||n.stroke;n.image=o.image;n.labels=[label(o.label||'',o.lx,o.ly,o.font||13)];n.ports=(o.ports||[]).map((q,i)=>({...q,id:uid(),name:'Port '+(i+1)}));map.set(o.id,n.id);return n});for(const o of d.edges){if(o.pts?.length>=2){const e=edge(o.pts);e.routing='free';e.labels=o.label?[label(o.label,o.lx,o.ly,o.font||13)]:[];e.stroke=o.color||'#ef6b32';p.items.push(e)}else if(o.label)p.items.push(text(o.label,o.lx,o.ly,200,50,o.font||13))}if(d.pageSettings){p.paper=d.pageSettings.paper;p.orientation=d.pageSettings.orientation;p.margin=d.pageSettings.margin;p.printSizing=d.pageSettings.sizing}return{version:2,name:'Imported network',pages:[p]}}
 
-// ---------- IPv4 helpers ----------
-function ip2int(s){const m=/^\s*(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\s*$/.exec(String(s??''));if(!m)return null;const p=m.slice(1).map(Number);if(p.some(x=>x>255))return null;return((p[0]<<24)>>>0)+(p[1]<<16)+(p[2]<<8)+p[3]}
-const int2ip=n=>[n>>>24,(n>>>16)&255,(n>>>8)&255,n&255].join('.');
-function cidr(s){const m=/^\s*([\d.]+)\s*\/\s*(\d{1,2})\s*$/.exec(String(s??''));if(!m)return null;const ip=ip2int(m[1]),bits=+m[2];if(ip==null||bits>32)return null;const mask=bits?(~0<<(32-bits))>>>0:0,net=(ip&mask)>>>0,bc=(net|(~mask>>>0))>>>0,size=2**(32-bits);return{ip,bits,mask,net,broadcast:bc,first:bits>=31?net:net+1,last:bits>=31?bc:bc-1,size,hosts:bits>=31?size:size-2,text:int2ip(net)+'/'+bits,maskText:int2ip(mask)}}
-const inCidr=(ip,c)=>((ip&c.mask)>>>0)===c.net;
-// All IPv4 addresses mentioned in a field value ("10.0.0.1/24, 10.0.1.1").
+// ---------- IP address helpers ----------
+// An address is worked with as a number: a Number for IPv4, a BigInt for IPv6, so the two kinds are never taken for each other.
+// Any address, subnet or gateway field may hold several, of both kinds: "10.0.0.5, 2001:db8::5".
+function ip4(s){const m=/^\s*(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\s*$/.exec(String(s??''));if(!m)return null;const p=m.slice(1).map(Number);if(p.some(x=>x>255))return null;return((p[0]<<24)>>>0)+(p[1]<<16)+(p[2]<<8)+p[3]}
+function ip6(s){let t=String(s??'').trim().replace(/%[\w.-]+$/,'');if(!t.includes(':')||!/^[\da-f:.]+$/i.test(t))return null;
+  if(t.includes('.')){const k=t.lastIndexOf(':')+1,v=ip4(t.slice(k));if(v==null)return null;t=t.slice(0,k)+(v>>>16).toString(16)+':'+(v&65535).toString(16)}
+  const h=t.split('::'),part=x=>x?x.split(':'):[],a=part(h[0]),b=part(h[1]),gap=8-a.length-b.length;if(h.length>2||(h.length>1?gap<1:gap!==0))return null;
+  const g=[...a,...Array(gap).fill('0'),...b];return g.every(x=>/^[\da-f]{1,4}$/i.test(x))?BigInt('0x'+g.map(x=>x.padStart(4,'0')).join('')):null}
+const ip2int=s=>ip4(s)??ip6(s);
+// IPv6 the way RFC 5952 writes it: lower case, no leading zeros, the longest run of zeros as "::"
+function ip6text(v){const g=[];for(let k=7n;k>=0n;k--)g.push(Number((v>>(k*16n))&0xffffn));let at=-1,len=1;for(let i=0;i<8;i++){let k=i;while(k<8&&!g[k])k++;if(k-i>len){at=i;len=k-i}}
+  const hex=l=>l.map(x=>x.toString(16)).join(':');return at<0?hex(g):hex(g.slice(0,at))+'::'+hex(g.slice(at+len))}
+const int2ip=n=>typeof n==='bigint'?ip6text(n):[n>>>24,(n>>>16)&255,(n>>>8)&255,n&255].join('.');
+function cidr(s){const m=/^\s*([\da-f:.]+)\s*\/\s*(\d{1,3})\s*$/i.exec(String(s??''));if(!m)return null;const ip=ip2int(m[1]),bits=+m[2];if(ip==null)return null;
+  // no broadcast in IPv6; the first address belongs to the subnet's routers
+  if(typeof ip==='bigint'){if(bits>128)return null;const size=1n<<BigInt(128-bits),net=ip-ip%size,end=net+size-1n,hosts=bits>=127?size:size-1n;return{v6:true,ip,bits,net,broadcast:end,first:bits>=127?net:net+1n,last:end,size,hosts,hostsText:bits>96?Number(hosts).toLocaleString('en-US'):'2^'+(128-bits),text:int2ip(net)+'/'+bits,maskText:'/'+bits}}
+  if(bits>32)return null;const mask=bits?(~0<<(32-bits))>>>0:0,net=(ip&mask)>>>0,bc=(net|(~mask>>>0))>>>0,size=2**(32-bits),hosts=bits>=31?size:size-2;return{ip,bits,mask,net,broadcast:bc,first:bits>=31?net:net+1,last:bits>=31?bc:bc-1,size,hosts,hostsText:hosts.toLocaleString('en-US'),text:int2ip(net)+'/'+bits,maskText:int2ip(mask)}}
+const inCidr=(ip,c)=>typeof ip===typeof c.net&&ip>=c.net&&ip<=c.broadcast;
+// A subnet field: its subnets, and what in it is not one
+const subnetParts=s=>String(s??'').replace(/\s*\/\s*/g,'/').split(/[,;\s]+/).filter(Boolean),cidrs=s=>subnetParts(s).map(cidr).filter(Boolean),notCidrs=s=>subnetParts(s).filter(x=>!cidr(x));
+// fe80::/10 is used again on every link, so the same one twice is no clash
+const linkLocal=v=>typeof v==='bigint'&&v>>118n===0x3fan;
+// Calls fn(address, "/bits" or "") for every address in a text; what fn returns takes its place. Eight pairs (a WWN) are no address.
+const IP_RE=/(?<![\w:.])((?:[\da-f]{0,4}:){2,7}(?:\d{1,3}(?:\.\d{1,3}){3}|[\da-f]{0,4}))(?:%[\w.-]+)?(\/\d{1,3})?(?![\w:])|\b(\d{1,3}(?:\.\d{1,3}){3})(\/\d{1,2})?\b/gi;
+function mapIps(s,fn){return String(s??'').replace(IP_RE,(all,six,b6,four,b4)=>{const v=six?ip6(six):ip4(four);return v==null||six&&(!v||/^(?:[\da-f]{2}:){7}[\da-f]{2}$/i.test(six))?all:fn(six||four,(six?b6:b4)||'')??all})}
 // Numbers as people type or export them ("370 W", "4000 kbps", "3 months", "500 GB", "$1,200.50", "12,95 W") in the field's own unit; null when there is no number in it.
 const UNIT={power:u=>/^k/.test(u)?1000:1,bitrate:u=>/^k/.test(u)?.001:/^g/.test(u)?1000:/^b/.test(u)?1e-6:1,retention:u=>/^h/.test(u)?1/24:/^w/.test(u)?7:/^mo/.test(u)?30:/^y/.test(u)?365:1,storageTB:u=>/^p/.test(u)?1000:/^g/.test(u)?.001:/^m/.test(u)?1e-6:1,unitPrice:u=>u==='k'?1000:1,length:u=>/^km|^kilom/.test(u)?1000:/^cm|^centi/.test(u)?.01:/^mm|^milli/.test(u)?.001:/^f/.test(u)?.3048:/^in/.test(u)?.0254:/^mi/.test(u)?1609.344:/^y/.test(u)?.9144:1};UNIT.poeBudget=UNIT.poeDraw=UNIT.power;
 function amount(key,v){if(typeof v==='number')return Number.isFinite(v)?v:null;let t=String(v??'').trim();if(!t)return null;if(Number.isFinite(+t))return+t;
@@ -156,9 +175,10 @@ function countOf(n){const q=amount('qty',n?.data?.qty);return q>0?Math.max(1,Mat
 function nameCount(n){for(const line of String(n?.labels?.[0]?.text??'').split('\n')){const s=line.trim(),m=/(?:^|[^\d\s])\s*×\s*(\d{1,4})\)?$/.exec(s)||/\d\s+[×x](\d{1,4})\)?$/.exec(s)||/(?:^|[^\d\s]\s+|\()x\s?(\d{1,4})\)?$/.exec(s)||/^(\d{1,4})\s?×\s*(?=\p{L})/u.exec(s)||/^(\d{1,4})\s?x\s+(?=\p{L})/u.exec(s);if(m&&+m[1]>0)return+m[1]}return 1}
 // Is this VLAN in a list such as "10, 20-29"?
 const vlanIn=(list,id)=>{id=+id;for(const m of String(list??'').matchAll(/(\d+)\s*[-–—]\s*(\d+)|(\d+)/g))if(m[3]!=null?+m[3]===id:id>=+m[1]&&id<=+m[2])return true;return false};
-const ipsIn=s=>(String(s??'').match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g)||[]).filter(x=>ip2int(x)!=null);
+// All addresses in a field value ("10.0.0.1/24, 2001:db8::1"), as written.
+const ipsIn=s=>{const out=[];mapIps(s,ip=>{out.push(ip)});return out};
 function fillFields(s,lookup){return String(s??'').replace(/\{\{\s*([\w.]+)\s*\}\}/g,(m,k)=>{const v=lookup(k);return v==null?m:String(v)})}
 
-return{copy,uid,PX,FONT,MONO,PAPERS,KINDS,textWidth,textLines,labelMetrics,setResolver,setSampler,setGlyph,glyphBox,resolve:(o,l)=>resolveText(o,l),corners,bounds,box,inside,overlaps,center,move,scale,rotateVec,portPoint,portDir,localPoint,label,defaultPorts,node,edge,zone,text,page,newDoc,FIELDS,LINK_FIELDS,ZONE_FIELDS,SWITCHES,POE_LOADS,CAMERAS,RECORDERS,duplicate,splitEdge,dimensions,pageSize,IMAGE_RE,clean,plain,safeUrl,validate,migrate,ip2int,int2ip,cidr,inCidr,ipsIn,amount,countOf,nameCount,vlanIn,fillFields};
+return{copy,uid,PX,FONT,MONO,PAPERS,KINDS,textWidth,textLines,labelMetrics,setResolver,setSampler,setGlyph,glyphBox,resolve:(o,l)=>resolveText(o,l),corners,bounds,box,inside,overlaps,center,move,scale,rotateVec,portPoint,portDir,localPoint,label,defaultPorts,node,edge,zone,text,page,newDoc,FIELDS,LINK_FIELDS,ZONE_FIELDS,SWITCHES,POE_LOADS,CAMERAS,RECORDERS,duplicate,splitEdge,dimensions,pageSize,IMAGE_RE,clean,plain,safeUrl,validate,migrate,ip2int,int2ip,cidr,cidrs,notCidrs,inCidr,linkLocal,ipsIn,mapIps,amount,countOf,nameCount,vlanIn,fillFields};
 })();
 if(typeof module!=='undefined')module.exports=Core;

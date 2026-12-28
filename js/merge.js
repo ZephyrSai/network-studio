@@ -40,41 +40,43 @@ function mergeMeta(target,src,out,o,report){
   return vlans}
 
 // Keep a moved subnet inside the private block it came from (or its /8), so 192.168.x never turns public.
-function parentOf(c){for(const b of['10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10']){const p=C.cidr(b);if(c.net>=p.net&&c.broadcast<=p.broadcast&&c.bits>=p.bits)return p}return C.cidr(C.int2ip(c.net)+'/'+Math.min(8,c.bits))}
-const overlap=(a,b)=>a.net<=b.broadcast&&b.net<=a.broadcast;
-function usedSubnets(target,skip){const used=[];for(const p of target.pages)for(const n of p.items)if(n.kind==='zone'&&n.data?.subnet){const c=C.cidr(n.data.subnet);if(c)used.push(c)}
-  for(const v of target.vlans||[])if(!skip.includes(v)){const c=C.cidr(v.subnet);if(c)used.push(c)}return used}
+function parentOf(c){
+  // IPv6: the site's /48, or the provider's /32
+  if(c.v6)return C.cidr(C.int2ip(c.net)+'/'+(c.bits>48?48:c.bits>32?32:c.bits));for(const b of['10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10']){const p=C.cidr(b);if(c.net>=p.net&&c.broadcast<=p.broadcast&&c.bits>=p.bits)return p}return C.cidr(C.int2ip(c.net)+'/'+Math.min(8,c.bits))}
+const overlap=(a,b)=>!!a.v6===!!b.v6&&a.net<=b.broadcast&&b.net<=a.broadcast;
+function usedSubnets(target,skip){const used=[];for(const p of target.pages)for(const n of p.items)if(n.kind==='zone')used.push(...C.cidrs(n.data?.subnet));
+  for(const v of target.vlans||[])if(!skip.includes(v))used.push(...C.cidrs(v.subnet));return used}
 function renumber(target,out,vlans,report){
   // largest subnets first: a subnet inside another one from the same template moves with it (keeps the hierarchy)
-  const existing=usedSubnets(target,vlans),taken=[],done=[],moves=[],inside=(c,p)=>c.net>=p.net&&c.broadcast<=p.broadcast;
+  const existing=usedSubnets(target,vlans),taken=[],done=[],moves=[],inside=(c,p)=>C.inCidr(c.net,p)&&c.broadcast<=p.broadcast;
   // zone subnets plus the subnets of VLANs this insert brings along
-  const subs=[...new Map([...out.filter(z=>z.kind==='zone'&&z.data?.subnet).map(z=>z.data.subnet),...vlans.map(v=>v.subnet)].map(t=>C.cidr(t)).filter(Boolean).map(c=>[c.text,c])).values()].sort((a,b)=>a.bits-b.bits||a.net-b.net);
+  const subs=[...new Map([...out.filter(z=>z.kind==='zone'&&z.data?.subnet).map(z=>z.data.subnet),...vlans.map(v=>v.subnet)].flatMap(t=>C.cidrs(t)).map(c=>[c.text,c])).values()].sort((a,b)=>a.bits-b.bits||(a.net<b.net?-1:1));
   for(const c of subs){const parent=done.find(d=>inside(c,d.from));if(parent)continue;
     // a new home must not land on the drawing, on what this insert already placed, or on this template's other subnets (no chain reactions)
     const pending=subs.filter(p=>p!==c&&!inside(p,c)&&!done.some(d=>d.from===p)),free=x=>!existing.some(u=>overlap(u,x))&&!taken.some(u=>overlap(u,x))&&!pending.some(u=>overlap(u,x));
     if(!existing.some(u=>overlap(u,c))&&!taken.some(u=>overlap(u,c))){taken.push(c);done.push({from:c,to:c});continue}
     // next free subnet of the same size after this one, wrapping round inside the parent block
-    const par=parentOf(c),slots=Math.max(1,Math.floor(par.size/c.size)),start=(c.net-par.net)/c.size;let to=null;
-    for(let k=1;k<slots&&k<65536;k++){const net=par.net+((start+k)%slots)*c.size,cand=C.cidr(C.int2ip(net>>>0)+'/'+c.bits);if(free(cand)){to=cand;break}}
+    const par=parentOf(c),N=c.v6?BigInt:Number,slots=par.size/c.size,start=(c.net-par.net)/c.size;let to=null;
+    for(let k=1;k<slots&&k<65536;k++){const net=par.net+((start+N(k))%slots)*c.size,cand=C.cidr(C.int2ip(net)+'/'+c.bits);if(free(cand)){to=cand;break}}
     if(!to){taken.push(c);done.push({from:c,to:c});continue}taken.push(to);done.push({from:c,to});moves.push({from:c,to})}
-  const mapIp=ip=>{const v=C.ip2int(ip);if(v==null)return null;for(const m of moves)if(v>=m.from.net&&v<=m.from.broadcast)return C.int2ip((v-m.from.net+m.to.net)>>>0);return null};
-  const fix=s=>typeof s==='string'?s.replace(/\b(\d{1,3}(?:\.\d{1,3}){3})(\/\d{1,2})?\b/g,(all,ip,bits)=>{const r=mapIp(ip);return r?r+(bits||''):all}):s;
+  const mapIp=ip=>{const v=C.ip2int(ip);for(const m of moves)if(C.inCidr(v,m.from))return C.int2ip(v-m.from.net+m.to.net);return null};
+  const fix=s=>typeof s==='string'?C.mapIps(s,(ip,bits)=>{const r=mapIp(ip);return r&&r+bits}):s;
   if(moves.length){for(const n of out){if(n.data)for(const k of Object.keys(n.data))n.data[k]=fix(n.data[k]);for(const l of n.labels||[])l.text=fix(l.text);if(n.kind==='table')n.rows=n.rows.map(r=>r.map(fix))}
     for(const v of vlans){v.subnet=fix(v.subnet);v.gateway=fix(v.gateway)}}
   report.subnets=moves.map(m=>[m.from.text,m.to.text])}
 // Devices whose address is already taken get the next free host address in the same subnet (zone or VLAN), skipping gateways.
-function readdress(target,out,vlans,report,src){const used=new Set(),near=[],far=[],mine=new Set(out),both=n=>['ip','mgmtIp'].flatMap(k=>C.ipsIn(n.data?.[k]).map(ip=>({k,ip,v:C.ip2int(ip)}))),sub=(list,s)=>{const c=C.cidr(s);if(c)list.push(c)};
-  for(const p of target.pages)for(const n of p.items){if(n.kind==='node'&&!mine.has(n))for(const a of both(n))used.add(a.v);if(n.kind==='zone'){sub(near,n.data?.subnet);const g=C.ip2int(n.data?.gateway);if(g!=null)used.add(g)}}
-  for(const v of target.vlans||[]){sub(near,v.subnet);const g=C.ip2int(v.gateway);if(g!=null&&!vlans.includes(v))used.add(g)}
+function readdress(target,out,vlans,report,src){const used=new Set(),near=[],far=[],mine=new Set(out),both=n=>['ip','mgmtIp'].flatMap(k=>C.ipsIn(n.data?.[k]).map(ip=>({k,ip,v:C.ip2int(ip)}))).filter(a=>!C.linkLocal(a.v)),sub=(list,s)=>list.push(...C.cidrs(s)),gate=s=>{for(const g of C.ipsIn(s))used.add(C.ip2int(g))};
+  for(const p of target.pages)for(const n of p.items){if(n.kind==='node'&&!mine.has(n))for(const a of both(n))used.add(a.v);if(n.kind==='zone'){sub(near,n.data?.subnet);gate(n.data?.gateway)}}
+  for(const v of target.vlans||[]){sub(near,v.subnet);if(!vlans.includes(v))gate(v.gateway)}
   for(const z of out)if(z.kind==='zone')sub(near,z.data?.subnet);
   // a management address often belongs to a subnet that is not part of what is inserted; its own drawing knows which
   for(const p of src?.pages||[])for(const z of p.items)if(z.kind==='zone')sub(far,z.data?.subnet);for(const v of src?.vlans||[])sub(far,v.subnet);
   const clash=[];for(const n of out)if(n.kind==='node'){const own=new Set();for(const a of both(n)){if(own.has(a.v))continue;own.add(a.v);if(used.has(a.v))clash.push({n,...a});else used.add(a.v)}}
-  const home=v=>{for(const list of[near,far]){const c=list.filter(s=>v>=s.first&&v<=s.last).sort((a,b)=>b.bits-a.bits)[0];if(c)return c}return null};
-  for(const{n,ip,v}of clash){const c=home(v);if(!c)continue;const span=c.last-c.first+1,was=new RegExp('(?<![\\d.])'+ip.replace(/\./g,'\\.')+'(?![\\d.])','g');
-    for(let k=1;k<span;k++){const cand=c.first+((v-c.first+k)%span);if(!used.has(cand)){for(const f of['ip','mgmtIp'])if(n.data[f])n.data[f]=String(n.data[f]).replace(was,C.int2ip(cand));used.add(cand);report.readdressed++;break}}}}
+  const home=v=>{for(const list of[near,far]){const c=list.filter(s=>C.inCidr(v,s)&&v>=s.first&&v<=s.last).sort((a,b)=>b.bits-a.bits)[0];if(c)return c}return null};
+  for(const{n,ip,v}of clash){const c=home(v);if(!c)continue;const N=c.v6?BigInt:Number,span=c.last-c.first+N(1);
+    for(let k=1;k<span&&k<65536;k++){const cand=c.first+((v-c.first+N(k))%span);if(!used.has(cand)){for(const f of['ip','mgmtIp'])if(n.data[f])n.data[f]=C.mapIps(n.data[f],(x,bits)=>C.ip2int(x)===v?C.int2ip(cand)+bits:null);used.add(cand);report.readdressed++;break}}}}
 // Devices whose addresses are already used in the drawing (left as they are; Check diagram lists them).
-function countClashes(target,out,report){const all=n=>[...C.ipsIn(n.data?.ip),...C.ipsIn(n.data?.mgmtIp)],ips=new Set();for(const p of target.pages)for(const n of p.items)if(n.kind==='node')for(const ip of all(n))ips.add(ip);
+function countClashes(target,out,report){const all=n=>[...C.ipsIn(n.data?.ip),...C.ipsIn(n.data?.mgmtIp)].map(ip=>C.ip2int(ip)).filter(v=>!C.linkLocal(v)),ips=new Set();for(const p of target.pages)for(const n of p.items)if(n.kind==='node')for(const ip of all(n))ips.add(ip);
   report.ipClashes=out.filter(n=>n.kind==='node'&&all(n).some(ip=>ips.has(ip))).length}
 
 function prefixNames(out,prefix,report){const names=new Map();
