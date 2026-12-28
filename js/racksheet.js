@@ -3,7 +3,11 @@
 // whole (moves, swaps, conflicts, new rows) before anything changes, then applied in one go. Pure: no S, DOM or Conn.
 const RackSheet=(()=>{
 const C=Core,RU=()=>Shapes.RU;
-const MOUNTS={u:'Rack U',left:'0U left',right:'0U right',roof:'Roof'},HEIGHTS=[42,45,47,48],ROWS=500;
+const MOUNTS={u:'Rack U',left:'0U left',right:'0U right',roof:'Roof'},SEATS={'':'Rack U',rear:'Rear',left:'Left half',right:'Right half','rear left':'Rear left half','rear right':'Rear right half'},
+  // front or rear rails and the half taken, on a place that sits in U slots
+  seatKey=p=>[p?.rear?'rear':'',p?.half||''].filter(Boolean).join(' '),seat=p=>({...(p?.rear?{rear:true}:{}),...(p?.half?{half:p.half}:{})}),mountText=w=>w.mount==='u'?SEATS[seatKey(w)]:MOUNTS[w.mount],
+  // the two halves of front or rear a place takes: places that share one are in each other's way
+  cells=p=>p.mount==='u'?(p.half?[p.half]:['left','right']).map(h=>(p.rear?'rear ':'')+h):['0u'],HEIGHTS=[42,45,47,48],ROWS=500;
 const norm=h=>String(h??'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
 const has=v=>v!=null&&String(v).trim()!=='',first=t=>String(t??'').split(/\r\n|\r|\n/)[0],nl=v=>String(v??'').replace(/\r\n?/g,'\n'),unitsOf=r=>r.units||42,isSide=m=>m==='left'||m==='right',mounted=m=>m==='u'||isSide(m);
 const span=(u,h)=>`U${u}${h>1?'–'+(u+h-1):''}`,fansTxt=k=>`${k} fan${k===1?'':'s'}`,plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`,show=v=>has(v)?String(v):'(empty)';
@@ -14,10 +18,11 @@ const tidy=v=>nl(v).trim(),clean=v=>tidy(v).replace(/^'(?='*[=+\-@])/,'');// the
 // really starts with ' keeps it: fromRows takes one ' off again.
 const guard=v=>{const t=tidy(v);return/^'+[=+\-@]/.test(t)?"'"+t:v};
 const cut=(s,n)=>{s=String(s);if(s.length<=n)return s;s=s.slice(0,n);return/[\uD800-\uDBFF]$/.test(s)?s.slice(0,-1):s};// never half an emoji
-const posText=(p,fans)=>!p?'Skipped':p.mount==='u'?span(p.u,p.h):isSide(p.mount)?`0U ${p.mount} · ${span(p.u,p.h)}`:p.mount==='roof'?(fans?`Roof · ${fansTxt(fans)}`:'Roof'):p.mount==='park'?'Beside the rack':'not mounted';
-const samePlace=(a,b)=>a.mount===b.mount&&(!mounted(a.mount)||a.u===b.u&&a.h===b.h);
+const posText=(p,fans)=>!p?'Skipped':p.mount==='u'?span(p.u,p.h)+(seatKey(p)?' · '+SEATS[seatKey(p)].toLowerCase():''):isSide(p.mount)?`0U ${p.mount} · ${span(p.u,p.h)}`:p.mount==='roof'?(fans?`Roof · ${fansTxt(fans)}`:'Roof'):p.mount==='park'?'Beside the rack':'not mounted';
+const samePlace=(a,b)=>a.mount===b.mount&&(!mounted(a.mount)||a.u===b.u&&a.h===b.h&&seatKey(a)===seatKey(b));
 const HOWTO=['One row per U, highest first. Fill in Name and Equipment on a free row to add a unit; U covered by a taller unit have no row.',
   'The drop-down lists are suggestions — you can type any value.','0U left and 0U right are the vertical PDU channels as seen from the front; Roof is the roof fan tray.',
+  'Rack U is the front of the rack across its whole width. Rear is on the rear rails; Left half and Right half are half-width equipment, as seen from the side it is mounted on.',
   'Leave Row ID as it is — it ties a row to its unit in the drawing. New rows need none.','Save, then drop the file on the rack in Port Network Studio (or right-click the rack ▸ Spreadsheet ▸ Import…).'];
 
 // ---------- names and values ----------
@@ -49,8 +54,8 @@ const tabName=name=>{let t=cut(String(name||'').replace(/[\\/?*[\]:]/g,' ').repl
 // the art units a drawing uses are offered by name, with the families; the type registry itself outlives a document
 const artNames=doc=>doc?.pages?Racks.artTypes(doc.pages.flatMap(p=>p.items)).map(t=>Shapes.rackItems[t].name):[];
 function exportTable(r,items,env={},name){const doc=env.doc,cols=columns(doc),H=unitsOf(r),nm=namer(env),rows=[],ids=[];
-  const cell=(c,n,w)=>{if(!n)return c.key==='u'?w.u??'':c.key==='height'?w.h??'':c.key==='mount'?MOUNTS[w.mount]:'';const dev=devOf(n,env);
-    switch(c.key){case'u':return w.mount==='roof'?'':w.u;case'height':return w.mount==='roof'?'':w.h;case'mount':return MOUNTS[w.mount];case'equipment':return equipmentOf(n);case'name':return nm(n);
+  const cell=(c,n,w)=>{if(!n)return c.key==='u'?w.u??'':c.key==='height'?w.h??'':c.key==='mount'?mountText(w):'';const dev=devOf(n,env);
+    switch(c.key){case'u':return w.mount==='roof'?'':w.u;case'height':return w.mount==='roof'?'':w.h;case'mount':return mountText(w);case'equipment':return equipmentOf(n);case'name':return nm(n);
       case'field':{const v=valOf(n,c.field,dev);return c.number?numOut(v):typeof v==='boolean'?String(v):v}case'depth':return numOut(valOf(n,'depth',dev));
       case'typical':{if(has(valOf(n,'power',dev)))return'';const s=Racks.specs(n,env.find);return s.estimated?s.power:''}
       case'linked':return dev?`${nm(dev)}${pageName(dev,env)?` (${pageName(dev,env)})`:''}`:'';case'rowId':return n.id}return''};
@@ -58,7 +63,7 @@ function exportTable(r,items,env={},name){const doc=env.doc,cols=columns(doc),H=
   const ex=Racks.extras(r,items).map(n=>({n,w:Racks.where(r,n)})),pick=m=>ex.filter(x=>x.w.mount===m).sort((a,b)=>(b.w.u||0)-(a.w.u||0)||a.n.y-b.n.y);
   const roof=pick('roof');if(roof.length)roof.forEach(x=>add(x.n,x.w));else add(null,{mount:'roof'});
   const at=new Map(),occ=Racks.occupied(r,items);for(const n of Racks.contents(r,items)){const u=Racks.uOf(r,n);if(!at.has(u))at.set(u,[]);at.get(u).push(n)}
-  for(let u=H;u>=1;u--)if(at.has(u))at.get(u).forEach(n=>add(n,{mount:'u',u,h:Racks.heightU(n)}));else if(!occ.has(u))add(null,{mount:'u',u,h:1});
+  for(let u=H;u>=1;u--)if(at.has(u))at.get(u).forEach(n=>add(n,{...Racks.where(r,n),mount:'u',u,h:Racks.heightU(n)}));else if(!occ.has(u))add(null,{mount:'u',u,h:1});
   for(const s of['left','right']){const l=pick(s);if(l.length)l.forEach(x=>add(x.n,x.w));else add(null,{mount:s})}
   const p=env.page||pageOf(r,env),D=env.date||new Date(),pad=x=>String(x).padStart(2,'0'),rn=name??nm(r),num=v=>numOut(v??'');
   const about=[['Rack',rn],['Rack ID',{v:r.id||'',style:'muted'}],['Height (U)',H],['Width (mm)',num(r.data?.width)],['Depth (mm)',num(r.data?.depth)],['Power budget (W)',num(r.data?.powerBudget)],['Voltage (V)',num(r.data?.voltage)],
@@ -67,7 +72,7 @@ function exportTable(r,items,env={},name){const doc=env.doc,cols=columns(doc),H=
 // An empty rack of a given height to plan in Excel.
 function blankTable(units=42,name='Rack',env={}){const r={id:'',kind:'node',type:'rack',x:0,y:0,w:1,h:1,units:Math.max(1,Math.round(+units)||42),labels:[{text:name}],data:{}};return exportTable(r,[],{...env,page:''},name)}
 function toXlsx(t){const cols=t.columns,ix=f=>cols.flatMap((c,i)=>f(c)?[i]:[]),at=k=>cols.findIndex(c=>c.key===k),last=Math.max(ROWS,t.rows.length+1),rng=i=>`${Xlsx.colName(i)}2:${Xlsx.colName(i)}${last}`,st=cols.findIndex(c=>c.field==='status');
-  const lists=[{range:rng(at('equipment')),source:`Lists!$A$1:$A$${t.lists.length}`},{range:rng(at('mount')),values:Object.values(MOUNTS)},...(st>=0&&t.statuses?.length?[{range:rng(st),values:t.statuses}]:[])];
+  const lists=[{range:rng(at('equipment')),source:`Lists!$A$1:$A$${t.lists.length}`},{range:rng(at('mount')),values:[...new Set([...Object.values(MOUNTS),...Object.values(SEATS)])]},...(st>=0&&t.statuses?.length?[{range:rng(st),values:t.statuses}]:[])];
   const numbers=['u','height'].map(k=>({range:rng(at(k)),min:1,max:t.units,error:`Enter a whole number of U from 1 to ${t.units} (U1 is at the bottom).`}));
   return Xlsx.build([{name:t.sheet,rows:[cols.map(c=>c.header),...t.rows],header:true,freeze:1,filter:true,widths:cols.map(c=>c.width),muted:ix(c=>c.muted),text:ix(c=>c.text),lists,numbers},
     {name:'About',rows:t.about,widths:[18,44]},{name:'Lists',hidden:true,rows:t.lists.map(x=>[x])}],{date:t.date})}
@@ -115,8 +120,8 @@ function parseNum(s){let t=String(s??'').trim();if(!t)return null;t=t.replace(/(
 function parseU(s){const t=String(s??'').trim();if(!t)return{u:null};const m=/^u?\s*(\d+)(?:[.,]0+)?\s*(?:[-–—]|to)\s*u?\s*(\d+)(?:[.,]0+)?$/i.exec(t);if(m){const a=+m[1],b=+m[2];return{u:Math.min(a,b),h:Math.abs(b-a)+1}}
   const v=parseNum(t.replace(/^u\s*/i,''));return Number.isInteger(v)?{u:v}:{u:null,bad:t}}
 function parseH(s){const t=String(s??'').trim();if(!t)return{h:null};if(/^full(\s*height)?$/i.test(t))return{h:'full'};const v=parseNum(t.replace(/\s*u$/i,''));return v===0?{h:null}:Number.isInteger(v)&&v>0?{h:v}:{h:null,bad:t}}
-function parseMount(s){const raw=String(s??'').trim(),t=raw.toLowerCase();if(!t)return{mount:null};if(/roof|^top\b/.test(t))return{mount:'roof'};if(/\bleft\b|^l$/.test(t))return{mount:'left'};if(/\bright\b|^r$/.test(t))return{mount:'right'};
-  if(/^(front|rear|back|rails?|rack|rack ?u|in rack|u|rack[- ]?mount(ed)?|front ?\/ ?rear)$/.test(t))return{mount:'u'};return{mount:'u',note:`Mount “${raw}” not recognised — treated as Rack U`}}
+function parseMount(s){const raw=String(s??'').trim(),t=raw.toLowerCase();if(!t)return{mount:null};if(/\bhalf\b/.test(t)&&/\b(left|right)\b/.test(t))return{mount:'u',...seat({rear:/\b(rear|back)\b/.test(t),half:/\bleft\b/.test(t)?'left':'right'})};if(/^(rear|back)( rails?| of (the )?rack)?$/.test(t))return{mount:'u',rear:true};if(/roof|^top\b/.test(t))return{mount:'roof'};if(/\bleft\b|^l$/.test(t))return{mount:'left'};if(/\bright\b|^r$/.test(t))return{mount:'right'};
+  if(/^(front|rails?|rack|rack ?u|in rack|u|rack[- ]?mount(ed)?|front ?\/ ?rear)$/.test(t))return{mount:'u'};return{mount:'u',note:`Mount “${raw}” not recognised — treated as Rack U`}}
 // Equipment text → {type (when it names one exactly), fam, fans}; null when it is not a family, catalogue name or type key.
 function parseEquipment(text){const t=String(text??'').trim();if(!t)return null;const fm=/\(\s*(\d+)\s*fans?\s*\)/i.exec(t),fans=fm?Math.max(1,Math.min(6,+fm[1])):null,b=t.replace(/\(\s*\d+\s*fans?\s*\)/i,'').replace(/\(guessed\)/i,'').replace(/\s+/g,' ').trim().toLowerCase();
   const named=art=>{for(const[k,v]of Object.entries(Shapes.rackItems))if((v.face==='art')===art&&(k===b||v.name.toLowerCase()===b))return{type:k,fam:v.fam,fans,...(art?{art:k===b?'type':'name'}:{})}};const fam=Racks.families().find(f=>f.toLowerCase()===b);return named(false)||(fam?{type:null,fam,fans}:null)||named(true)||null}
@@ -124,7 +129,7 @@ function parseRow(cells,cols,line){const get=k=>{const c=cols.find(c=>c.key===k)
   const notes=[],problems=[],values={};if(/\n/.test(nameCell))notes.push('Name has more than one line — only the first line is used');for(const c of cols)if(c.key==='field')values[c.field]=String(cells[c.i]??'');else if(c.key==='depth')values.depth=String(cells[c.i]??'');
   const U=parseU(get('u')),Hh=parseH(get('height')),M=parseMount(get('mount')),eq=parseEquipment(eqText),fm=/\(\s*(\d+)\s*fans?\s*\)/i.exec(eqText),guess=eq?null:Racks.guessType(`${eqText} ${name} ${values.model||''}`);
   if(M.note)notes.push(M.note);if(Hh.bad)problems.push(`Height “${Hh.bad}” is not a whole number of U — not changed`);if(eqText&&!eq)notes.push(`Equipment “${eqText}” not recognised — guessed ${Racks.family(guess.type)}`);
-  return{line,name,rowId:(get('rowId')||'').trim(),u:U.u,spanH:U.h??null,uBad:U.bad||null,h:Hh.h,mount:M.mount,eqText,eq,guess,fans:fm?Math.max(1,Math.min(6,+fm[1])):null,values,notes,problems}}
+  return{line,name,rowId:(get('rowId')||'').trim(),u:U.u,spanH:U.h??null,uBad:U.bad||null,h:Hh.h,mount:M.mount,...seat(M),eqText,eq,guess,fans:fm?Math.max(1,Math.min(6,+fm[1])):null,values,notes,problems}}
 // Spreadsheet rows (strings; from read(), parseCSV or Builder.parseCSV) → {columns, rows:[parsed row], ignored, hasRowId,
 // header, blank, tops, error}. The header is the first of the first 10 rows with a U and a Name or Equipment column; row
 // numbers are Excel's. tops: [the unbroken run of Rack U rows from U1, the highest U of the exported rows alone (Row ID
@@ -160,7 +165,7 @@ async function read(input,fileName=input?.name||'',{doc}={}){if(input&&typeof in
 //        linkByName=true, alsoLocked, removeMissing, growTo, about (from about()), rackChanges=true, newRack}
 function plan(r,items,src,opts={},env={}){
   const P=Array.isArray(src)?{rows:src,hasRowId:src.some(p=>p.rowId)}:src||{rows:[]},doc=env.doc,nm=namer(env),o={updateLinked:true,linkByName:true,...opts},off=new Set((o.off||[]).map(Number)),H0=unitsOf(r),rname=nm(r)||'the rack',tops=P.tops||[];
-  const placeOf=n=>{const w=Racks.where(r,n);return w.u==null?{mount:w.mount}:{mount:w.mount,u:w.u,h:w.h}},atH=(i,H)=>isSide(i.cur.mount)&&i.n.fullHeight&&i.cur.u===1?{...i.cur,h:H}:i.cur;// full height follows the rack
+  const placeOf=n=>{const w=Racks.where(r,n);return w.u==null?{mount:w.mount}:{mount:w.mount,u:w.u,h:w.h,...seat(w)}},atH=(i,H)=>isSide(i.cur.mount)&&i.n.fullHeight&&i.cur.u===1?{...i.cur,h:H}:i.cur;// full height follows the rack
   const own=o.newRack?[]:[...Racks.contents(r,items),...Racks.extras(r,items)],info=new Map(own.map(n=>[n.id,{n,dev:devOf(n,env),name:nm(n),cur:placeOf(n),fam:Racks.family(n.type)}]));
   const rows=(P.rows||[]).map(p=>({line:p.line,p,on:!off.has(p.line),kind:'new',id:null,name:p.name,notes:[...(p.notes||[])],problems:[...(p.problems||[])],changes:[],skipped:[],conflict:null,place:null,link:null}));
   const notes=[],taken=new Map(),how=[],match=(x,id,h)=>{x.kind='match';x.id=id;x.how=h;taken.set(id,x);if(!how.includes(h))how.push(h)},open=x=>x.kind!=='match'&&!x.noMatch,lc=v=>String(v??'').trim().toLowerCase();
@@ -176,7 +181,7 @@ function plan(r,items,src,opts={},env={}){
   for(const exact of[true,false])for(const x of rows){if(!open(x))continue;const key=lc(x.p.name),m=x.p.mount,t=key?null:x.p.eq?.type||(x.p.eq?Racks.typeFor(x.p.eq.fam,1):x.p.guess?.type),fam=t?Racks.family(t):'',fm=t?Racks.mountOf(t):null;
     if(!key&&!fam||(x.p.u!=null&&m!=='roof'&&fm!=='roof')!==exact)continue;
     const hit=[...info.values()].find(i=>{const c=i.cur;if(taken.has(i.n.id)||exact&&c.u!==x.p.u)return false;if(key)return lc(i.name)===key&&(!m||m===c.mount);
-      return i.fam===fam&&(fm==='roof'?c.mount==='roof':fm==='side'?isSide(c.mount)&&(!isSide(m)||c.mount===m):c.mount==='u')});
+      return i.fam===fam&&(fm==='roof'?c.mount==='roof':fm==='side'?isSide(c.mount)&&(!isSide(m)||c.mount===m):c.mount==='u'&&(!x.p.half&&!x.p.rear||seatKey(c)===seatKey(x.p)))});
     if(hit)match(x,hit.n.id,key?'name':'position')}
   for(const x of rows)if(x.kind==='new'&&x.p.rowId&&!x.noMatch)x.notes.push('Row ID not found in the drawing — added as a new unit');
   // 2. the rack itself, from the About tab of a workbook exported from this rack
@@ -197,7 +202,7 @@ function plan(r,items,src,opts={},env={}){
     if(p.uBad&&n)x.problems.push(`U “${p.uBad}” is not a whole number — position kept`);
     if(fm==='u'){if(isSide(p.mount))x.notes.push(`${art(fam)} can't go in a side channel — treated as Rack U`);else if(p.mount==='roof')x.notes.push(`${art(fam)} can't go on the roof — treated as Rack U`);
       const h=p.h==='full'?H:p.h??p.spanH??(cur?.mount==='u'?cur.h:Shapes.rackItems[t0].u||1);
-      x.type=ov||pic||(keep?n.type:p.eq?.type&&Shapes.rackItems[p.eq.type].u===h?p.eq.type:Racks.typeFor(fam,h)||t0);x.want={mount:'u',u:p.u??(cur?.mount==='u'?cur.u:null),h}}
+      x.type=ov||pic||(keep?n.type:p.eq?.type&&Shapes.rackItems[p.eq.type].u===h?p.eq.type:Racks.typeFor(fam,h)||t0);x.want={mount:'u',u:p.u??(cur?.mount==='u'?cur.u:null),h,...seat(p.mount==='u'?p:p.mount==null&&cur?.mount==='u'?cur:null)}}
     else if(fm==='side'){const cs=isSide(cur?.mount)?cur.mount:null,side=isSide(p.mount)?p.mount:cs||'left';if(p.mount&&!isSide(p.mount))x.notes.push(`${fam} goes in a side channel — mount set to ${MOUNTS[side]}`);
       // full height follows the rack: "full", a blank length on a new or loose PDU, or a full-height PDU still as long as
       // the rack was when the spreadsheet was made (it may have grown or shrunk since): the unbroken run of rows, or up to
@@ -236,15 +241,15 @@ function plan(r,items,src,opts={},env={}){
   // what is left, existing units before new rows
   const missing=[...info.values()].filter(i=>!taken.has(i.n.id)),fixed=[...(o.removeMissing?[]:missing.map(i=>({i,line:null}))),...rows.filter(x=>x.fixed).map(x=>({i:info.get(x.id),line:x.line}))];
   const layout=H=>{const occ={u:new Map(),left:new Map(),right:new Map(),roof:null},at=i=>atH(i,H);let blocker=null;
-    const clash=p=>{if(p.mount==='roof')return occ.roof?{who:occ.roof}:null;if(!mounted(p.mount))return null;if(p.u==null)return{none:true};if(p.u<1||p.h<1||p.u+p.h-1>H)return{range:true};const m=occ[p.mount];for(let k=0;k<p.h;k++)if(m.has(p.u+k))return{who:m.get(p.u+k)};return null};
-    const claim=(p,who)=>{if(p.mount==='roof')occ.roof??=who;else if(mounted(p.mount))for(let k=0;k<p.h;k++)if(!occ[p.mount].has(p.u+k))occ[p.mount].set(p.u+k,who)};
+    const clash=p=>{if(p.mount==='roof')return occ.roof?{who:occ.roof}:null;if(!mounted(p.mount))return null;if(p.u==null)return{none:true};if(p.u<1||p.h<1||p.u+p.h-1>H)return{range:true};const m=occ[p.mount];for(let k=0;k<p.h;k++)for(const c of cells(p))if(m.has(p.u+k+c))return{who:m.get(p.u+k+c)};return null};
+    const claim=(p,who)=>{if(p.mount==='roof')occ.roof??=who;else if(mounted(p.mount))for(let k=0;k<p.h;k++)for(const c of cells(p))if(!occ[p.mount].has(p.u+k+c))occ[p.mount].set(p.u+k+c,who)};
     for(const f of fixed){const p=at(f.i);claim(p,{name:f.i.name,line:f.line});if(!blocker&&H<H0&&mounted(p.mount)&&p.u+p.h-1>H)blocker=`${f.i.name||Shapes.nameOf(f.i.n.type)} ${isSide(p.mount)?'reaches':'is at'} U${p.u+p.h-1} — ${isSide(p.mount)?'shorten it':'move it down'} first.`}
-    const runs=(m,h)=>{const c=[];if(h>=1)for(let u=1;u+h-1<=H;u++)if(!clash({mount:m,u,h}))c.push(u);return c};
-    const near=w=>{if(!mounted(w.mount))return null;for(const m of isSide(w.mount)?[w.mount,w.mount==='left'?'right':'left']:[w.mount]){const c=runs(m,w.h),to=w.u??(m==='u'?H:1);if(c.length)return{mount:m,u:c.sort((a,b)=>Math.abs(a-to)-Math.abs(b-to)||(m==='u'?b-a:a-b))[0],h:w.h}}return null};
+    const runs=(m,h,w)=>{const c=[];if(h>=1)for(let u=1;u+h-1<=H;u++)if(!clash({mount:m,u,h,...seat(w)}))c.push(u);return c};
+    const near=w=>{if(!mounted(w.mount))return null;for(const m of isSide(w.mount)?[w.mount,w.mount==='left'?'right':'left']:[w.mount]){const c=runs(m,w.h,w),to=w.u??(m==='u'?H:1);if(c.length)return{mount:m,u:c.sort((a,b)=>Math.abs(a-to)-Math.abs(b-to)||(m==='u'?b-a:a-b))[0],h:w.h,...seat(w)}}return null};
     for(const x of rows){x.place=null;x.conflict=null;x.keepType=false}
     const act=rows.filter(x=>x.on&&!x.fixed&&!x.pickArt),W=new Map(act.map(x=>{const w={...x.want};delete w.bad;delete w.full;if(x.want.full)w.h=H;return[x,w]})),stay=new Set(act.filter(x=>x.kind==='match'&&samePlace(at(info.get(x.id)),W.get(x)))),pend=[];
     for(const x of[...act.filter(x=>stay.has(x)),...act.filter(x=>x.kind==='match'&&!stay.has(x)),...act.filter(x=>x.kind==='new')]){const w=W.get(x);
-      if(mounted(w.mount)&&w.u==null&&!x.want.bad){const c=runs(w.mount,w.h);if(c.length)w.u=w.mount==='u'?c.at(-1):c[0]}
+      if(mounted(w.mount)&&w.u==null&&!x.want.bad){const c=runs(w.mount,w.h,w);if(c.length)w.u=w.mount==='u'?c.at(-1):c[0]}
       const c=x.want.bad?{bad:x.want.bad}:stay.has(x)?(mounted(w.mount)&&w.u+w.h-1>H?{range:true}:null):clash(w);if(c)pend.push([x,w,c]);else{x.place=w;claim(w,{name:x.name||x.fam,line:x.line})}}
     for(const[x,w,c]of pend.sort((a,b)=>(a[0].kind==='new')-(b[0].kind==='new')||a[0].line-b[0].line)){const i=x.id?info.get(x.id):null,choices=[];
       // keeping a unit whose equipment would change mount (U ↔ 0U ↔ roof) keeps its equipment too
@@ -259,13 +264,14 @@ function plan(r,items,src,opts={},env={}){
   let need=0;for(const x of rows)if(x.on&&!x.fixed&&mounted(x.want.mount)&&x.want.u!=null&&!x.want.full)need=Math.max(need,x.want.u+x.want.h-1);
   const grow=need>base?{need,suggest:HEIGHTS.find(h=>h>=need)||need,on:H>=need}:null;if(H!==H0)rack.unshift({key:'units',label:'Height',from:H0,to:H,text:`Height ${H0}U → ${H}U`});
   const frame={};for(const x of rows){if(isSide(x.place?.mount)&&!r.sides)frame.sides=true;if(x.place?.mount==='roof'&&!r.roof)frame.roof=true}
+  const rearOn=rows.some(x=>x.on&&x.place?.rear)&&!r.views?.rear;
   const names=new Set([...info.values()].filter(i=>!o.removeMissing||taken.has(i.n.id)).map(i=>i.name.toLowerCase()));for(const x of rows)if(x.p.name)names.add(x.p.name.toLowerCase());
   for(const x of rows){const i=x.id?info.get(x.id):null,fz=x.fans??(i?.n.type==='rk-rooffan'?Racks.fansOf(i.n):0);if(x.keepType){x.type=i.n.type;x.fam=i.fam;x.changes=x.changes.filter(c=>c.kind!=='type')}
     x.position=x.place?posText(x.place,fz):x.fixed&&i?posText(atH(i,H),fz):'Skipped';
     if(x.kind==='new'){if(x.on&&x.place&&!x.p.name&&x.type==='rk-vpdu'){const k=isSide(x.place.mount)?x.place.mount:x.want.mount,b=`PDU ${k==='right'?'B':'A'}`;let nmx=b;for(let j=2;names.has(nmx.toLowerCase());j++)nmx=b+j;names.add(nmx.toLowerCase());x.newName=nmx;x.name=nmx}
       x.status=!x.on?'off':x.place?'new':'skip';x.what=x.status==='new'?['New'+(x.link?` · links to ${x.link.name}${x.link.page?` (${x.link.page})`:''}`:''),...x.changes.map(c=>c.text)].join(' · '):'';continue}
     const cur=i.cur,p=x.place;
-    if(x.on&&p&&!x.fixed){x.moved=p.mount==='park'||p.mount!==cur.mount||mounted(p.mount)&&p.u!==cur.u;x.resized=mounted(p.mount)&&mounted(cur.mount)&&p.h!==atH(i,H).h;
+    if(x.on&&p&&!x.fixed){x.moved=p.mount==='park'||p.mount!==cur.mount||mounted(p.mount)&&(p.u!==cur.u||seatKey(p)!==seatKey(cur));x.resized=mounted(p.mount)&&mounted(cur.mount)&&p.h!==atH(i,H).h;
       if(x.resized)x.changes.unshift({kind:'height',label:isSide(p.mount)?'Length':'Height',from:cur.h,to:p.h,text:`${isSide(p.mount)?'Length':'Height'}: ${cur.h}U → ${p.h}U`});
       if(x.moved)x.changes.unshift({kind:'move',label:'Position',from:posText(cur),to:posText(p),text:p.mount==='park'?`Parked beside the rack (was ${posText(cur)})`:mounted(cur.mount)||cur.mount==='roof'?`Moved from ${posText(cur)}`:`Mounted (was ${posText(cur)})`})}
     x.updated=x.on&&x.changes.some(c=>c.kind!=='move'&&c.kind!=='height'||c.kind==='height'&&!x.moved);x.status=!x.on?'off':x.moved?'move':x.changes.length?'update':'same';x.what=x.on?x.changes.map(c=>c.text).join(' · '):''}
@@ -273,7 +279,7 @@ function plan(r,items,src,opts={},env={}){
   const miss=missing.map(i=>({id:i.n.id,name:i.name||Shapes.nameOf(i.n.type),where:posText(atH(i,H),i.n.type==='rk-rooffan'?Racks.fansOf(i.n):0)})),remove=o.removeMissing?miss.map(m=>m.id):[];
   const counts={same:rows.filter(x=>x.status==='same').length,add:rows.filter(x=>x.status==='new').length,update:rows.filter(x=>x.updated).length,move:rows.filter(x=>x.moved).length,skip:rows.filter(x=>x.status==='skip'||x.status==='off').length,missing:miss.length,remove:remove.length};
   const total=counts.add+rows.filter(x=>x.status==='move'||x.status==='update').length+remove.length+(rack.length?1:0),pending=rows.some(x=>x.on&&(x.conflict||x.problems.length||x.skipped.length))||rackProblems.length>0;
-  return{rack:r.id,units:H,rows,missing:miss,missingMany:own.length>0&&miss.length>own.length/2,remove,grow,frame:frame.sides||frame.roof?frame:null,rackChanges:rack,rackText:rack.length?'Rack: '+rack.map(c=>c.text).join(' · '):'',rackProblems,mismatch,
+  return{rack:r.id,units:H,rows,missing:miss,missingMany:own.length>0&&miss.length>own.length/2,remove,grow,frame:frame.sides||frame.roof?frame:null,rearOn,rackChanges:rack,rackText:rack.length?'Rack: '+rack.map(c=>c.text).join(' · '):'',rackProblems,mismatch,
     renames,lockedMoves:rows.filter(x=>x.lockedMove).length,linkedChanges:rows.reduce((s,x)=>s+[...x.changes,...x.skipped].filter(c=>c.target==='device'||c.also).length,0),matchedBy:how,notes,ignored:Array.isArray(src)?[]:src?.ignored||[],counts,changes:total,empty:total===0&&!pending}}
 
 // ---------- apply ----------
@@ -287,13 +293,14 @@ function apply(P,r,page,env={}){let items=page.items;if(!items.includes(r))items
   let data=false;for(const c of P.rackChanges||[]){if(c.key==='name'){const l=r.labels?.[0];if(l)l.text=setFirst(l.text,c.to)}else if(c.key!=='units'){write(r,c.key,c.to);data=true}}if(data)Racks.resize(r);
   const y0=r.y;if(H>H0)out.units={...Racks.setUnits(r,H,items),from:H0,to:H};
   if(P.frame)out.frame=env.setFrame?env.setFrame(r,{...P.frame}):Racks.setFrame(r,items,{...P.frame},{margin:env.margin||0});
+  if(P.rearOn){if(env.viewOn)env.viewOn(r);else{r.views={...r.views,rear:true};Racks.resize(r)}}
   if(P.remove?.length){if(env.removeItems)env.removeItems(page,P.remove);else removeItems(page,P.remove);items=page.items;out.removed=[...P.remove]}
   // equipment that changed mount: no rear label on 0U items, fullHeight only on a side PDU; parked, it takes the new type's
   // own size and label (placed, placeAt / placeSide / placeRoof do that)
   const retype=(n,was)=>{const m=Racks.mountOf(n);if(m===was)return;if(m!=='u'&&n.labels)n.labels=n.labels.filter(l=>l.view!=='rear');if(m!=='side')delete n.fullHeight};
   const reshape=(n,hU)=>{const t=Shapes.rackItems[n.type],m=Racks.mountOf(n),l=n.labels?.[0],sz=l?.size||8.5;n.w=t.w||Shapes.RACK.inner;n.h=m==='roof'?t.h:Math.max(1,hU||t.u||1)*RU();if(!l||l.anchor)return;
     l.rotation=m==='side'?-90:0;l.align=m==='side'?'middle':'start';l.x=n.x+(m==='side'?8+sz*.36:m==='roof'?6:12);l.y=n.y+n.h/2+(m==='side'?0:sz*.36)};
-  const put=(n,p,was)=>{if(p.mount==='u'){const l=n.labels?.[0];if(was!=='u'&&l&&!l.anchor)l.rotation=0;n.h=p.h*RU();Racks.placeAt(r,n,p.u)}else if(isSide(p.mount))Racks.placeSide(r,n,p.mount,p.u,p.h);else if(p.mount==='roof')Racks.placeRoof(r,n)};
+  const put=(n,p,was)=>{if(p.mount==='u'){const l=n.labels?.[0];if(was!=='u'&&l&&!l.anchor)l.rotation=0;n.h=p.h*RU();Racks.placeAt(r,n,p.u,{rear:!!p.rear,half:p.half||null})}else if(isSide(p.mount))Racks.placeSide(r,n,p.mount,p.u,p.h);else if(p.mount==='roof')Racks.placeRoof(r,n)};
   const parked=[],sides=[];
   for(const x of P.rows){if(!x.on)continue;let n;
     if(x.kind==='match'){n=byId(x.id);if(!n)continue;const was=Racks.mountOf(n),ty=x.changes.find(c=>c.kind==='type');if(ty){n.type=ty.type;if(ty.fans)write(n,'fans',ty.fans);retype(n,was);if(Shapes.rackItems[ty.type]?.face!=='art'){delete n.artFit;if(n.inset){delete n.inset;if(Racks.isU(n))Racks.placeAt(r,n,Racks.uOf(r,n))}}}

@@ -74,7 +74,7 @@ function pageSize(p){const[w,h]=dimensions(p);return{w:w*PX,h:h*PX}}
 // ---------- drawings from outside ----------
 // A drawing can come from a link, a file or the clipboard, so nothing in it is trusted. Names, notes and data are shown as text and stay as they are. The parts the app builds
 // itself from (ids, types, colours, styles) end up in markup, so they lose the characters markup is made of, the same way everywhere, so what they refer to still matches.
-const STRUCT=new Set(['id','node','port','layer','group','target','background','ref','type','kind','display','routing','curve','startMarker','endMarker','linkType','stroke','fill','color','bgColor','headerFill','bg','dash','font','align','style','pin','paper','minPaper','tilePaper','orientation','printSizing','theme','key','scope','colorBy','jumpStyle','stack','view']);
+const STRUCT=new Set(['id','node','port','layer','group','target','background','ref','type','kind','display','routing','curve','startMarker','endMarker','linkType','stroke','fill','color','bgColor','headerFill','bg','dash','font','align','style','pin','paper','minPaper','tilePaper','orientation','printSizing','theme','key','scope','colorBy','jumpStyle','stack','view','half']);
 const NUMERIC=new Set(['customW','customH','minW','minH','tileScale','strokeWidth','opacity','rx','rowH','size','wrapWidth','jumpSize','units','maxRows','defaultBitrate']);
 const plain=s=>s.replace(/[<>"'`&\\\u0000-\u001f]/g,'');
 // Links may go anywhere a browser would follow them (https, mailto, ssh, a page of this drawing), but never run anything.

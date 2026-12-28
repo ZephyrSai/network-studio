@@ -138,3 +138,34 @@ test('art types: not families, listed per document',()=>{const t1=art('rkc-f1',1
 
 test('labelHidden: a name that repeats the picture is not drawn; a typed one is; the toggle overrides',()=>{const t=art('rkc-l',1,'C9300'),n=Shapes.make(t,0,0,'C9300'),l=n.labels[0],h=()=>Shapes.labelHidden(n,l);assert.equal(h(),true,'same as the type');l.text='';assert.equal(h(),true,'empty');l.text='Core-1';assert.equal(h(),false,'typed');l.text='C9300';n.showName=true;assert.equal(h(),false,'toggled on');delete n.showName;l.text='Core-1';n.hideName='Core-1';assert.equal(h(),true,'toggled off');l.text='Core-2';assert.equal(h(),false,'a new name shows again');n.showName=false;l.text='C9300';assert.equal(h(),true,'false is off');delete n.showName;delete n.hideName;
   const m=Shapes.make('rk-server',0,0,'Server 1U');assert.equal(Shapes.labelHidden(m,m.labels[0]),false,'other units draw their label');const d=C.node('firewall',0,0,'');assert.equal(Shapes.labelHidden(d,d.labels[0]),false);assert.equal(Shapes.labelHidden(undefined,{}),false)});
+
+const seat=(r,n)=>Racks.position(r,n);
+test('half width: two units share a U side by side; a third finds another U; heights and moves keep the half',()=>{const{r,items,add}=rack(12);const a=add('rk-switch',8),b=add('rk-switch',7),c=add('rk-server2',3);
+  assert.equal(Racks.setSeat(r,a,{half:'left'},items),8);assert.equal(Racks.setSeat(r,b,{half:'right'},items),7);assert.ok(Racks.moveTo(r,b,8,items),'the other half of U8 is free');
+  assert.deepEqual([seat(r,a),seat(r,b)],['U8 · left half','U8 · right half']);const i=Shapes.rackInner(r);assert.equal(a.w,i.w/2);assert.equal(b.x,i.x+i.w/2);assert.equal(a.y,b.y);
+  assert.equal(Racks.freeU(r,items),12-1-2,'U8 is used once, not twice');
+  assert.equal(Racks.setSeat(r,b,{half:'left'},items),9,'the left half of U8 is taken, so the nearest free U');assert.equal(Racks.setSeat(r,b,{half:'right'},items),9);assert.ok(Racks.moveTo(r,b,8,items));
+  assert.ok(!Racks.moveTo(r,c,7,items),'a whole-width unit needs both halves');assert.equal(Racks.setSeat(r,a,{half:null},items),9,'whole width does not fit beside the other half');
+  assert.equal(seat(r,a),'U9');assert.ok(!('half' in a));assert.equal(Racks.setHeight(r,b,2,items)!=null,true);assert.match(seat(r,b),/right half$/)});
+
+test('rear rails: same U front and rear, no rear mounting without the rear view, side channels carry rear units along',()=>{const{r,items,add}=rack(12);const f=add('rk-switch',10),p=add('rk-pdu',4);
+  assert.equal(Racks.setSeat(r,p,{rear:true},items),null,'no rear view, no rear rails to draw on');r.views={rear:true};Racks.resize(r);
+  assert.equal(Racks.setSeat(r,p,{rear:true},items),4);assert.ok(Racks.moveTo(r,p,10,items));assert.deepEqual([seat(r,f),seat(r,p)],['U10','U10 · rear']);assert.equal(Racks.rackOf(p,items),r);
+  assert.equal(Racks.freeU(r,items),11,'one U used, front and rear');assert.equal(Racks.findSlot(r,items,1),12);assert.ok(Racks.fits(r,items,9,1));assert.ok(!Racks.fits(r,items,10,1));assert.ok(!Racks.fits(r,items,10,1,null,{rear:true,half:null}));assert.ok(Racks.fits(r,items,9,1,null,{rear:true,half:null}));
+  Racks.syncRear(items);assert.ok(f.labels.some(l=>l.view==='rear'));assert.ok(!p.labels.some(l=>l.view==='rear'),'a rear unit is already drawn in the rear view');
+  // a front unit in the left half is on the right when seen from behind, name included; moving halves takes the name along
+  const mid=Racks.innerOf(r,true).x+Racks.innerOf(r,true).w/2,back=()=>f.labels.find(l=>l.view==='rear').x;Racks.setSeat(r,f,{half:'left'},items);Racks.syncRear(items);assert.ok(back()>mid);Racks.setSeat(r,f,{half:'right'},items);assert.ok(back()<mid);Racks.setSeat(r,f,{half:null},items);assert.equal(back(),f.x+Racks.rearDX(r)+12);
+  // the PDU on the rear rails at U10 covers the name of the switch behind it; elsewhere the name is drawn
+  const rl=()=>f.labels.find(l=>l.view==='rear');Racks.syncRear(items);assert.ok(Shapes.labelHidden(f,rl()));Racks.moveTo(r,p,4,items);assert.ok(Racks.syncRear(items));assert.ok(!Shapes.labelHidden(f,rl()));assert.equal(Racks.syncRear(items),false,'settled');Racks.moveTo(r,p,10,items);
+  const dx=()=>p.x-Racks.innerOf(r,true).x,was=dx();Racks.setFrame(r,items,{sides:true});assert.equal(seat(r,p),'U10 · rear');assert.equal(dx(),was);Racks.setFrame(r,items,{sides:false});assert.equal(seat(r,p),'U10 · rear')});
+
+test('slotAt: the front and the rear view of a rack are both places to drop on',()=>{const{r}=rack(12);const mid=q=>[q.x+q.w/2,q.y+q.h/2];assert.deepEqual({...Racks.slotAt([r],...mid(Racks.innerOf(r,false)))},{r,rear:false});
+  assert.equal(Racks.innerOf(r,true)==null||Racks.rearDX(r)==null,true);r.views={rear:true};Racks.resize(r);assert.equal(Racks.slotAt([r],...mid(Racks.innerOf(r,true))).rear,true);assert.equal(Racks.slotAt([r],r.x-50,r.y),null)});
+
+test('front and rear units at one U: too deep together is said once, units beside each other are not compared',()=>{const row=(u,h,depth,o={})=>({u,h,depth,rear:false,half:null,...o});
+  assert.equal(Racks.depthClashes([row(5,1,500),row(5,1,400,{rear:true})],850).length,1);assert.equal(Racks.depthClashes([row(5,1,450),row(5,1,400,{rear:true})],850).length,0);assert.equal(Racks.depthClashes([row(5,1,500),row(6,1,500,{rear:true})],850).length,0);
+  assert.equal(Racks.depthClashes([row(5,2,500),row(6,1,500,{rear:true})],850).length,1,'overlap by one U');
+  // left as seen from the front is right as seen from the rear
+  assert.equal(Racks.depthClashes([row(5,1,500,{half:'left'}),row(5,1,500,{rear:true,half:'left'})],850).length,0);assert.equal(Racks.depthClashes([row(5,1,500,{half:'left'}),row(5,1,500,{rear:true,half:'right'})],850).length,1);
+  const{r,items,add}=rack(12);r.views={rear:true};Racks.resize(r);r.data={depth:1000};const a=add('rk-server2',5),b=add('rk-switch',3);a.data={depth:750};b.data={depth:400};Racks.setSeat(r,b,{rear:true},items);Racks.moveTo(r,b,5,items);
+  const w=Racks.summary(r,items,()=>null).warn.filter(x=>/together/.test(x));assert.equal(w.length,1);assert.match(w[0],/750 mm.*400 mm.*U5 .*1150 mm/)});

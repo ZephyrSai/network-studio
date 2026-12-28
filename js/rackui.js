@@ -53,7 +53,7 @@ function setHeight(n,hU){const r=rackFor(n);if(!r){mutate(()=>{n.h=hU*Shapes.RU}
   let res=null;mutate(()=>{res=Racks.setHeight(r,n,hU,items())});if(res==null)notify(`No room for a ${hU}U unit in ${name(r)} — free some space first.`);else notify(`${name(n)} is now ${hU}U at U${res}${hU>1?'–'+(res+hU-1):''}.`,2200)}
 function openMoveTo(n){const r=rackFor(n);if(!r)return notify('This unit is not in a rack.');if(Racks.isLocked(n,r))return notify('This unit is locked in its U — unlock it first.');
   const w=Racks.where(r,n),side=w.mount==='left'||w.mount==='right'?w.mount:null;if(Racks.isZeroU(n)&&!side)return notify('Drag it into a side channel of the rack first.');
-  const ex=new Set([n.id]),fits=u=>side?Racks.sideFits(r,items(),side,u,h,ex):Racks.fits(r,items(),u,h,ex),taken=u=>side?[...Racks.sideOccupied(r,items(),side,ex)]:[...Racks.occupied(r,items(),ex)];
+  const ex=new Set([n.id]),seat=Racks.seatOf(r,n),fits=u=>side?Racks.sideFits(r,items(),side,u,h,ex):Racks.fits(r,items(),u,h,ex,seat),taken=u=>side?[...Racks.sideOccupied(r,items(),side,ex)]:[...Racks.occupied(r,items(),ex,seat)];
   const cur=Racks.uOf(r,n),h=Racks.heightU(n),d=openDialog(`Move ${html(name(n))}`,`<div class="row"><label class="fld"><span>${side?'Starts at U (bottom)':'To U (lowest U it occupies)'}</span><input id="rkTo" type="number" min="1" max="${(r.units||42)-h+1}" value="${cur}"></label><div class="fld"><span>&nbsp;</span><label class="check"><input type="checkbox" id="rkLockToo">Lock it there</label></div></div><p class="muted" id="rkMsg">Now at U${cur}${h>1?'–'+(cur+h-1):''} of ${r.units||42}.</p><footer><button data-close>Cancel</button><button class="primary" data-rk-mv>Move</button></footer>`);
   setTimeout(()=>$('rkTo').select(),20);d.onclick=e=>{if(e.target.closest('[data-close]'))return closeDialog();if(!e.target.closest('[data-rk-mv]'))return;const u=+$('rkTo').value;
     if(!fits(u)){const who=taken(u).filter(([k])=>k>=u&&k<u+h).map(([,x])=>name(x));$('rkMsg').innerHTML=`<span class="warnTxt">U${u}${h>1?'–'+(u+h-1):''} is ${u<1||u+h-1>(r.units||42)?'outside the rack':'taken by '+html([...new Set(who)].join(', '))}.</span>`;return}
@@ -66,8 +66,8 @@ function gotoUnit(dev){const u=unitOf(dev);if(!u)return;gotoPage(S.doc.pages.ind
 // What a shape becomes in a slot: its own picture, or the rack unit of its kind. Heights remembered in this browser win.
 function mountPlan(n){if(Racks.isArt(n)){try{return{art:true,u:ShapeKit.hintOf(n).u}}catch{return null}}const m=Racks.rackMatch(n);return m?{type:m[0],u:Math.max(1,Math.round(+S.prefs.rackU?.[n.type]||m[1]))}:null}
 // Into a slot, inside the caller's undo step (a drag, a palette drop). No mutate here.
-function mountInto(r,n,u,hU){const plan=mountPlan(n);if(!plan)return false;let type=plan.type;if(plan.art)try{type=ShapeKit.rackTypeOf(n)}catch(err){notify(err.message,5000);return false}
-  Racks.toUnit(n,type,hU,items());Racks.placeAt(r,n,u);Racks.stackOver(pg(),n,r);notify(`${name(n)} locked into ${Racks.span(u,hU)} of ${name(r)}. Right-click it to change its height or go back to a normal shape; press ${MODK} while dragging to place a shape freely.`,5200);return true}
+function mountInto(r,n,u,hU,seat={rear:false,half:null}){const plan=mountPlan(n);if(!plan)return false;let type=plan.type;if(plan.art)try{type=ShapeKit.rackTypeOf(n)}catch(err){notify(err.message,5000);return false}
+  Racks.toUnit(n,type,hU,items());Racks.placeAt(r,n,u,seat);Racks.stackOver(pg(),n,r);notify(`${name(n)} locked into ${Racks.position(r,n)} of ${name(r)}. Right-click it to change its height or go back to a normal shape; press ${MODK} while dragging to place a shape freely.`,5200);return true}
 const makeable=n=>n?.kind==='node'&&n.type!=='rack'&&!Racks.isItem(n)&&!Revisions.MARKUP.has(n.type)&&!n.pin&&!unitOf(n)&&(!!n.image||!!Stencils.shapes[n.type]||!!Shapes.basic[n.type])&&!JoinLines.isPanel(n,items());
 // Right-click ▸ Make rack equipment… on the page (the selected shape), or in the palette ({type}: a new one). Works away from a rack too: it floats at rack size and locks when dragged in.
 function openMake({type}={}){const sel=picked(),live=type?null:sel.length===1?sel[0]:null;if(!type&&!makeable(live))return notify('Select one shape to make it rack equipment.');if(live&&isLocked(live))return notify('Unlock it (or its layer) first.');
@@ -100,7 +100,14 @@ function setFit(sel,v){const arts=sel.filter(Racks.isArtUnit),list=arts.filter(n
 
 // ---------- rack commands ----------
 // Turning a view on widens the rack; whatever stands to its right moves along so nothing ends up underneath.
-function setView(r,k){mutate(()=>{const edge=r.x+r.w,top=r.y,h0=r.h;r.views={...r.views,[k]:!r.views?.[k]};resizeRack(r);const dx=r.x+r.w-edge;if(dx)makeRoom(r,edge,dx,top,top+Math.max(h0,r.h))})}
+function viewOn(r,k,on,page=pg()){const edge=r.x+r.w,top=r.y,h0=r.h;r.views={...r.views,[k]:on};resizeRack(r);const dx=r.x+r.w-edge;if(dx)makeRoom(r,edge,dx,top,top+Math.max(h0,r.h),page)}
+const rearUnits=(r,all=items())=>Racks.contents(r,all).filter(n=>Racks.isRear(r,n));
+function setView(r,k){if(k==='rear'&&r.views?.rear){const on=rearUnits(r);if(on.length)return notify(`${plural(on.length,'unit')} ${on.length>1?'are':'is'} mounted at the rear of ${name(r)} (${on.slice(0,3).map(name).join(', ')}${on.length>3?'…':''}), so its rear view stays on. Move ${on.length>1?'them':'it'} to the front first.`,5000)}
+  mutate(()=>viewOn(r,k,!r.views?.[k]))}
+// Front or rear rails, whole width or half, for the selected units. The rear view comes on by itself: that is where rear units stand.
+function setSeat(list,want){const units=list.filter(Racks.isU),open=units.filter(n=>rackFor(n)&&!unitShut(n));if(!open.length)return notify(units.some(rackFor)?'Locked: unlock it, or its rack, first.':'Put it in a rack first.',2800);const missed=[],at=[];
+  mutate(()=>{for(const n of open){const r=rackFor(n);if(want.rear&&!r.views?.rear)viewOn(r,'rear',true);const u=Racks.setSeat(r,n,want,items());if(u==null)missed.push(n);else{at.push(`${name(n)}: ${Racks.position(r,n)}`);for(const e of items())if(e.kind==='edge'&&(e.from?.node===n.id||e.to?.node===n.id))Conn.markDirty(e.id)}}});
+  notify(missed.length?`No room ${want.rear?'at the rear ':want.half===null?'across the rack ':''}for ${missed.map(name).join(', ')}.`:at.length===1?at[0]+'.':`${plural(at.length,'unit')} moved.`,3000)}
 const own=(r,all)=>new Set([r.id,...Racks.contents(r,all).map(n=>n.id),...Racks.extras(r,all).map(n=>n.id)]);
 const carry=(n,all,set)=>{set.add(n.id);if(Racks.isRack(n))for(const u of[...Racks.contents(n,all),...Racks.extras(n,all)])set.add(u.id)};
 // Move a set of items: links between two moved items move with them, free links only when free(e) says so; links
@@ -161,7 +168,7 @@ function addAccessory(r,type){const m=Racks.mountOf(type);
   const h=Shapes.rackItems[type].u,u=Racks.findSlot(r,items(),h,{order:'top'});if(u==null)return notify(`No ${h}U space left in ${name(r)}.`);
   mutate(()=>{const it=Shapes.make(type,0,0);it.layer=r.layer||S.activeLayer;items().push(it);Racks.placeAt(r,it,u);select([it.id])});notify(`${Shapes.rackItems[type].name} added at U${u}.`,1800)}
 function openPower(r){let shown=r;const sm=()=>Racks.summary(shown,items(),findAny);let s=sm();
-  const row=x=>`<tr><td>U${x.u}${x.h>1?'–'+(x.u+x.h-1):''}</td><td>${html(name(x.n))}</td><td>${html(Shapes.rackItems[x.n.type]?.name||'')}</td><td class="num">${x.power?x.power+' W':'—'}${x.estimated?' <em class="muted">typ.</em>':''}</td><td class="num">${x.depth} mm</td></tr>`;
+  const row=x=>`<tr><td>${html([Racks.span(x.u,x.h),Racks.seatText(x)].filter(Boolean).join(' · '))}</td><td>${html(name(x.n))}</td><td>${html(Shapes.rackItems[x.n.type]?.name||'')}</td><td class="num">${x.power?x.power+' W':'—'}${x.estimated?' <em class="muted">typ.</em>':''}</td><td class="num">${x.depth} mm</td></tr>`;
   const extra=x=>`<tr><td>${html(x.where)}</td><td>${html(name(x.n))}</td><td>${html(Shapes.rackItems[x.n.type]?.name||'')}</td><td class="num">${x.power?x.power+' W':'—'}${x.estimated?' <em class="muted">typ.</em>':''}</td><td class="num">—</td></tr>`;
   const body=()=>`<div class="kpis"><div><b>${s.used}/${s.units} U</b><span>${s.free} U free</span></div><div><b>${s.power.toLocaleString()} W</b><span>${s.amps} A at ${s.volts} V</span></div><div><b>${s.btu.toLocaleString()} BTU/h</b><span>heat to remove</span></div><div><b>${s.budget?Math.round(s.power/s.budget*100)+'%':'—'}</b><span>${s.budget?'of '+s.budget+' W budget':'no budget set'}</span></div><div><b>${s.deepest} mm</b><span>deepest · ${s.usable} mm usable</span></div></div>
     ${s.warn.length?`<ul class="rkWarn">${s.warn.map(w=>`<li>${html(w)}</li>`).join('')}</ul>`:'<p class="okTxt">✓ Fits: space, power and depth are within limits.</p>'}
@@ -172,13 +179,13 @@ function openPower(r){let shown=r;const sm=()=>Racks.summary(shown,items(),findA
   const withField=e=>{const data={...r.data},v=+e.target.value;if(v>0)data[e.target.dataset.rkP]=v;else delete data[e.target.dataset.rkP];return data};
   d.oninput=e=>{if(!e.target.dataset.rkP)return;shown={...r,data:withField(e)};s=sm();$('rkBody').innerHTML=body()};
   d.onchange=e=>{const k=e.target.dataset.rkP;if(!k)return;const data=withField(e);if((data[k]??'')===(r.data?.[k]??''))return;mutate(()=>{r.data=data;if(k==='depth')resizeRack(r)});shown=r;s=sm();$('rkBody').innerHTML=body()};
-  d.onclick=e=>{if(e.target.closest('[data-close]'))return closeDialog();if(e.target.closest('[data-rk-tbl]')){closeDialog();insertReportTable({title:`${name(r)} — space & power`,columns:['U','Unit','Type','Power (W)','Depth (mm)'],rows:[...s.rows.map(x=>[`U${x.u}${x.h>1?'–'+(x.u+x.h-1):''}`,name(x.n),Shapes.rackItems[x.n.type]?.name||'',x.power||'',x.depth]),...s.extras.map(x=>[x.where,name(x.n),Shapes.rackItems[x.n.type]?.name||'',x.power||'','']),['','Total',`${s.used}/${s.units} U`,s.power,`${s.btu} BTU/h`]]},false)}}}
+  d.onclick=e=>{if(e.target.closest('[data-close]'))return closeDialog();if(e.target.closest('[data-rk-tbl]')){closeDialog();insertReportTable({title:`${name(r)} — space & power`,columns:['U','Unit','Type','Power (W)','Depth (mm)'],rows:[...s.rows.map(x=>[[Racks.span(x.u,x.h),Racks.seatText(x)].filter(Boolean).join(' · '),name(x.n),Shapes.rackItems[x.n.type]?.name||'',x.power||'',x.depth]),...s.extras.map(x=>[x.where,name(x.n),Shapes.rackItems[x.n.type]?.name||'',x.power||'','']),['','Total',`${s.used}/${s.units} U`,s.power,`${s.btu} BTU/h`]]},false)}}}
 
 // ---------- spreadsheet: a rack to Excel and back ----------
 // resolved first label line; one render context per page and one answer per item for the life of an env (big drawings)
 function namer(){const home=new Map(),ctx=new Map(),got=new Map();for(const p of S.doc.pages)for(const n of p.items)home.set(n,p);
   return n=>{if(got.has(n))return got.get(n);const l=n.labels?.find(x=>x.view!=='rear'),p=home.get(n)||pg();let c=ctx.get(p);if(!c){c=makeCtx(p);ctx.set(p,c)}const v=l?String(resolveLabel(n,l,c)??'').split('\n')[0]:'';got.set(n,v);return v}}
-function sheetEnv(page=pg()){return{find:findAny,doc:S.doc,page,unitOf,layer:S.activeLayer,nameOf:namer(),margin:(page.margin??10)*C.PX,setFrame:(r,f)=>frame(r,f,page),removeItems,
+function sheetEnv(page=pg()){return{find:findAny,doc:S.doc,page,unitOf,layer:S.activeLayer,nameOf:namer(),margin:(page.margin??10)*C.PX,setFrame:(r,f)=>frame(r,f,page),viewOn:r=>viewOn(r,'rear',true,page),removeItems,
   devices:S.doc.pages.flatMap(p=>p.items.filter(n=>n.kind==='node'&&Shapes.isDevice(n)&&!Racks.isItem(n)).map(n=>({n,page:p})))}}
 // the selected rack, the rack of a selected unit, else the only rack on the page
 function sheetRack(){const sel=picked(),r=sel.find(Racks.isRack)||sel.map(n=>Racks.isItem(n)&&Racks.rackOf(n,items())).find(Boolean);if(r)return r;const all=items().filter(Racks.isRack);return all.length===1?all[0]:null}
@@ -274,6 +281,7 @@ function menu(sel){const sub=(l,b)=>`<div class="sub"><button>${l} ▸</button><
   if(tray){const k=Racks.fansOf(tray);h+=sub('Fans',[1,2,3,4,5,6].map(v=>`<button data-ctx="q:rk:fans:${v}">${plural(v,'fan')}${v===k?' ✓':''}</button>`).join(''))}
   if(uu.length){const cur=uu.length===1?Racks.heightU(uu[0]):0;h+=sub('Height',[1,2,3,4,5,6,8,10].map(u=>`<button data-ctx="q:rk:h:${u}">${u}U${u===cur?' ✓':''}</button>`).join(''));
     if(uu.length===1&&units.length===1)h+=`<button data-ctx="q:rk:to">Move to U…</button>`}
+  if(uu.length&&uu.some(rackFor)){const s=uu.map(n=>{const r=rackFor(n);return r?Racks.seatOf(r,n):{}}),all=f=>s.every(f)?'✓ ':'';h+=sub('Mounted at',`<button data-ctx="q:rk:rear:0">${all(x=>!x.rear)}Front of the rack</button><button data-ctx="q:rk:rear:1">${all(x=>x.rear)}Rear of the rack</button>`)+sub('Width',`<button data-ctx="q:rk:half:full">${all(x=>!x.half)}Whole width</button><button data-ctx="q:rk:half:left">${all(x=>x.half==='left')}Left half</button><button data-ctx="q:rk:half:right">${all(x=>x.half==='right')}Right half</button>`)}
   if(units.length){const zu=units.every(Racks.isZeroU);h+=`<button data-ctx="q:rk:lock">${units.every(n=>n.uLock)?zu?'Unlock':'Unlock U position':zu?'Lock in place':'Lock in this U'}</button>`;if(units.length===1&&units[0].ref)h+=`<button data-ctx="q:rk:asset">Show the device in the drawing</button>`;
     if(sel.length===1&&Racks.isArtUnit(units[0])){const l=units[0].labels?.find(x=>x.view!=='rear'),keep=Shapes.artKeeps(units[0]);if(!unitShut(units[0]))h+=sub('Picture in the slot',`<button data-ctx="q:rk:fit:fill">${!keep&&!units[0].inset?'✓ ':''}Fill end to end</button><button data-ctx="q:rk:fit:keep">${keep?'✓ ':''}Keep its proportions</button>`);h+=`<button data-ctx="q:rk:name">${l&&!Shapes.labelHidden(units[0],l)?'✓ ':''}Show name on the faceplate</button>`}
     if(sel.length===1&&canBack(units[0]))h+=`<button data-ctx="q:rk:back">Back to a normal shape</button>`}
@@ -285,11 +293,11 @@ function menu(sel){const sub=(l,b)=>`<div class="sub"><button>${l} ▸</button><
   return h}
 function apply(c){const[, ,op,...rest]=c.split(':'),v=rest.join(':'),sel=picked(),u1=sel.find(Racks.isItem),r1=sel.find(Racks.isRack);
   if(op==='add')return openAdd();if(op==='unit')return gotoUnit(sel.find(n=>Shapes.isDevice(n)));if(op==='make')return actions.makeRack();if(op==='back')return actions.backToShape();if(op==='name'&&u1)return toggleName(u1);if(op==='fit')return setFit(sel,v);
-  if(op==='h'){for(const n of sel.filter(Racks.isU))setHeight(n,+v);return}if(op==='to'&&u1)return openMoveTo(u1);
+  if(op==='h'){for(const n of sel.filter(Racks.isU))setHeight(n,+v);return}if(op==='rear')return setSeat(sel,{rear:v==='1'});if(op==='half')return setSeat(sel,{half:v==='full'?null:v});if(op==='to'&&u1)return openMoveTo(u1);
   if(op==='len'&&u1)return v==='custom'?openLength(u1):setLength(u1,+v);if(op==='side'&&u1)return switchSide(u1);if(op==='fans'&&u1)return setFans(u1,+v);if(op==='lock')return toggleLock(sel.filter(Racks.isItem));if(op==='asset'&&u1)return gotoAsset(u1);
   if(!r1)return;if(op==='v')return setView(r1,v);if(op==='frame')return toggleFrame(r1,v);if(op==='xls')return v==='import'?importSheet(r1):exportSheet(r1,v==='csv'?'csv':'xlsx');if(op==='acc')return addAccessory(r1,v);if(op==='power')return openPower(r1);
   if(op==='lockall'){mutate(()=>{r1.lockItems=!r1.lockItems});notify(r1.lockItems?'Equipment is locked in its U; moving the rack still carries it.':'Equipment unlocked.',2400)}}
 
-return{openAdd,openMake,backToShape,mountPlan,mountInto,makeable,setHeight,openMoveTo,toggleLock,gotoAsset,gotoUnit,setView,addAccessory,openPower,menu,apply,resizeRack,unitOf,ACCESSORIES,
+return{openAdd,openMake,backToShape,mountPlan,mountInto,makeable,setHeight,setSeat,viewOn,openMoveTo,toggleLock,gotoAsset,gotoUnit,setView,addAccessory,openPower,menu,apply,resizeRack,unitOf,ACCESSORIES,
   frame,toggleFrame,dropTarget,mountNew,mountDropped,setLength,openLength,switchSide,setFans,pduName,makeRoom,shift,exportSheet,importSheet,openImport,rackAt};
 })();

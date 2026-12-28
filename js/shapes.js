@@ -59,8 +59,9 @@ const RGAP=28,MM=RACK.inner/483;
 function rackDims(n){const f=rackFrame(n),v=n.views||{},depth=+n.data?.depth||1000,topH=Math.round(depth*MM)+44;let x=f.w+RGAP;const rear=v.rear?x:null;if(v.rear)x+=f.w+RGAP;const top=v.top?x:null;if(v.top)x+=f.w+RGAP;
   return{front:f,rear,top,topH,w:x-RGAP,h:Math.max(f.h,v.top?topH:0)}}
 const rackInner=r=>{const f=rackFrame(r);return{x:r.x+f.side+RACK.rail,y:r.y+f.roof+RACK.top,w:RACK.inner,h:(r.units||42)*RU}};
-// Where an item of the rack is drawn in the rear view (x, from the rack's left): mirrored, as seen from behind.
-const rearX=(r,it)=>{const f=rackFrame(r);return rackDims(r).rear+f.w-(it.x-r.x)-it.w};
+// Where an item of the rack is drawn again in the other view (x, from the rack's left), mirrored: front equipment from behind in the rear view, equipment on the rear rails as an outline in the front view.
+const onRear=(r,it)=>{const d=rackDims(r).rear;return d!=null&&it.x-r.x+it.w/2>=d-RGAP/2};
+const rearX=(r,it)=>{const f=rackFrame(r),d=rackDims(r).rear,x=it.x-r.x;return onRear(r,it)?f.w-(x-d)-it.w:d+f.w-x-it.w};
 // U position (1 = bottom) of an equipment box inside a rack.
 const rackU=(r,n)=>{const i=rackInner(r);return Math.round((i.y+i.h-(n.y+n.h))/RU)+1};
 // items: the rack's U equipment — drawn again, seen from the back, in the rear view; extras: its 0U side PDUs and roof
@@ -69,8 +70,10 @@ const rackU=(r,n)=>{const i=rackInner(r);return Math.round((i.y+i.h-(n.y+n.h))/R
 function drawRack(n,g,items=[],nameOf=x=>x.labels?.[0]?.text||'',extras=[],opts={}){const D=rackDims(n),F=D.front;
   const used=k=>extras.some(it=>{const cx=it.x-n.x+it.w/2,cy=it.y-n.y+it.h/2;return k==='roof'?cy<F.roof:k==='left'?cx<F.side:cx>F.w-F.side});
   const empty=opts.interactive?{left:!!F.side&&!used('left'),right:!!F.side&&!used('right'),roof:!!F.roof&&!used('roof')}:{};
-  drawRackFrame(n,g,0,'FRONT',empty);
-  if(D.rear!=null){const rg=el('g',{transform:`translate(${D.rear} 0)`},g);drawRackFrame(n,rg,0,'REAR',{left:empty.right,right:empty.left,roof:empty.roof});for(const it of items){const t=el('g',{transform:`translate(${f(F.w-(it.x-n.x)-it.w)} ${f(it.y-n.y)})`},rg);drawRear(it,t,it.labels?.some(l=>l.view==='rear')?'':nameOf(it),(+it.data?.depth||RACK_DEPTH[it.type]||400)<(+n.data?.depth||1000)*.4)}
+  drawRackFrame(n,g,0,'FRONT',empty);const back=D.rear==null?[]:items.filter(it=>onRear(n,it));
+  // what is mounted at the rear shows through the free U of the front
+  for(const it of back){const t=el('g',{transform:`translate(${f(rearX(n,it))} ${f(it.y-n.y)})`,opacity:.6},g);el('rect',{x:1,y:1,width:it.w-2,height:it.h-2,rx:1.5,fill:'none',stroke:n.stroke||'#475569','stroke-width':.8,'stroke-dasharray':'3 2.5'},t);const nm=items.some(x=>!back.includes(x)&&x.y<it.y+it.h/2+4&&x.y+x.h>it.y+it.h/2-4&&x.x<n.x+rearX(n,it)+it.w-1&&x.x+x.w>n.x+rearX(n,it)+1)?'':String(nameOf(it)||'').split('\n')[0];if(nm){const e=el('text',{x:it.half?10:12,y:it.h/2+3,'font-size':8,'font-style':'italic',fill:'#475569','font-family':C.FONT},t);e.textContent=nm+' (rear)'}}
+  if(D.rear!=null){const rg=el('g',{transform:`translate(${D.rear} 0)`},g);drawRackFrame(n,rg,0,'REAR',{left:empty.right,right:empty.left,roof:empty.roof});for(const it of items){if(back.includes(it))continue;const t=el('g',{transform:`translate(${f(F.w-(it.x-n.x)-it.w)} ${f(it.y-n.y)})`},rg);drawRear(it,t,it.labels?.some(l=>l.view==='rear')?'':nameOf(it),(+it.data?.depth||RACK_DEPTH[it.type]||400)<(+n.data?.depth||1000)*.4)}
     for(const it of extras){const t=el('g',{transform:`translate(${f(F.w-(it.x-n.x)-it.w)} ${f(it.y-n.y)})`},rg);drawFace(it,t);const nm=String(nameOf(it)||'').split('\n')[0];if(!nm)continue;
       const side=rackItems[it.type]?.mount==='side',e=el('text',side?{x:0,y:0,transform:`translate(${f(8+8.5*.36)} ${f(it.h/2)}) rotate(-90)`,'text-anchor':'middle','font-size':8.5,fill:'#1e293b','font-family':C.FONT}:{x:6,y:f(it.h/2+3),'font-size':8.5,fill:'#1e293b','font-family':C.FONT},t);e.textContent=nm}}
   if(D.top!=null)drawRackTop(n,el('g',{transform:`translate(${D.top} 0)`},g),items,D,extras)}
@@ -106,9 +109,9 @@ function drawRackTop(n,g,items,D,extras=[]){const s=n.stroke||'#475569',F=rackFr
   const cap=(t,y)=>{const e=el('text',{x:W/2,y,'text-anchor':'middle','font-size':8.5,'font-weight':700,'letter-spacing':1.2,fill:s,'font-family':C.FONT},g);e.textContent=t};cap('FRONT · TOP VIEW',14);cap(`REAR · ${+n.data?.width||600} × ${depth} mm`,y0*2+Hd-8);
   el('rect',{x:sd+RACK.rail,y:y0,width:RACK.inner,height:Hd,fill:'#ffffff',stroke:s,'stroke-width':.8,'stroke-opacity':.6},g);
   const fr=y0+Math.round(40*k),rr=fr+Math.round(usable*k);for(const y of[fr,rr])el('path',{d:`M${sd+RACK.rail-4} ${y}H${W-sd-RACK.rail+4}`,stroke:s,'stroke-width':2.2},g);
-  const eq=items.map(it=>({it,d:+it.data?.depth||RACK_DEPTH[it.type]||400})).sort((a,b)=>b.d-a.d);
-  for(const{it,d}of eq){const over=d>usable;el('rect',{x:sd+RACK.rail+3,y:fr,width:RACK.inner-6,height:Math.round(Math.min(d,depth-40)*k),fill:over?'#dc2626':it.fill||'#94a3b8','fill-opacity':.08,stroke:over?'#dc2626':s,'stroke-width':.6,'stroke-opacity':.5},g)}
-  if(eq.length){const top=eq[0],y=fr+Math.round(Math.min(top.d,depth-40)*k),t=el('text',{x:W/2,y:y-4,'text-anchor':'middle','font-size':8,fill:top.d>usable?'#dc2626':s,'font-family':C.FONT},g);t.textContent=`deepest ${top.d} mm${top.d>usable?' — too deep':''} · ${eq.length} units`}
+  const eq=items.map(it=>({it,d:+it.data?.depth||RACK_DEPTH[it.type]||400,back:onRear(n,it)})).sort((a,b)=>b.d-a.d),deepest=eq.find(e=>!e.back);
+  for(const{it,d,back}of eq){const over=d>usable,hgt=Math.round(Math.min(d,depth-40)*k),right=it.half&&(it.half==='left')!==back;el('rect',{x:sd+RACK.rail+3+(right?RACK.inner/2-3:0),y:back?rr-hgt:fr,width:it.half?RACK.inner/2-3:RACK.inner-6,height:hgt,fill:over?'#dc2626':it.fill||'#94a3b8','fill-opacity':.08,stroke:over?'#dc2626':s,'stroke-width':.6,'stroke-opacity':.5},g)}
+  if(deepest){const top=deepest,y=fr+Math.round(Math.min(top.d,depth-40)*k),t=el('text',{x:W/2,y:y-4,'text-anchor':'middle','font-size':8,fill:top.d>usable?'#dc2626':s,'font-family':C.FONT},g);t.textContent=`deepest ${top.d} mm${top.d>usable?' — too deep':''} · ${eq.length} units`}
   // seen from above with the front at the top, a PDU on the left (from the front) is on the right of the plan
   for(const it of extras){if(rackItems[it.type]?.mount==='side'){el('rect',{x:f(W-(it.x-n.x)-it.w),y:rr-26,width:it.w,height:24,rx:2,fill:'#f59e0b','fill-opacity':.22,stroke:s,'stroke-width':.8},g);continue}
     const nf=Math.max(1,Math.min(6,+it.data?.fans||4)),y=y0+Math.round(Hd*.72);for(let j=0;j<nf;j++){const cx=sd+RACK.rail+RACK.inner*(j+.5)/nf;el('circle',{cx:f(cx),cy:y,r:6,fill:'#e0f2fe',stroke:s,'stroke-width':.8},g);el('path',{d:`M${f(cx-4)} ${y}h8M${f(cx)} ${y-4}v8`,stroke:s,'stroke-width':.6},g)}}
@@ -130,20 +133,20 @@ function drawFace(n,g){
     const box=el('svg',{x:f((w-bw)/2),y:0,width:f(bw),height:h,viewBox:artS.vb,preserveAspectRatio:keep?'xMidYMid meet':'none',overflow:over?'hidden':'visible'},g),pic=typeof Raster==='undefined'?null:n._lite&&Raster.isHeavy(n.type)?Raster.plate(n.type,box):n._live?Raster.pick(n,n.type,{fill:body,color:s,sw:n.strokeWidth??2},box):null;if(!pic){const ig=artT.cloneNode(true);ig.setAttribute('fill',body);ig.setAttribute('stroke','currentColor');ig.setAttribute('color',s);ig.setAttribute('stroke-width',n.strokeWidth??2);ig.setAttribute('stroke-linecap','round');ig.setAttribute('stroke-linejoin','round');box.append(ig)}
     el('rect',{x:0,y:0,width:w,height:h,rx:1.5,fill:'none',stroke:s,'stroke-width':.75},g);return}
   plateOf();
-  const x0=w*.46,x1=w-12,bw=x1-x0,mid=h/2;
-  const ports=(n0,rows,x,wid,pw=3.2,ph=3)=>{const step=wid/n0,top=mid-(rows*ph+(rows-1)*1.4)/2;let d='';for(let r=0;r<rows;r++)for(let k=0;k<n0;k++)d+=`M${f(x+k*step)} ${f(top+r*(ph+1.4))}h${pw}v${ph}h${-pw}z`;el('path',{d,fill:dark},g)};
+  const x0=w*(n.half?.5:.46),x1=w-12,bw=x1-x0,mid=h/2;
+  const ports=(n0,rows,x,wid,pw=3.2,ph=3)=>{n0=Math.max(1,Math.min(n0,Math.floor(wid/(pw+.6))));const step=wid/n0,top=mid-(rows*ph+(rows-1)*1.4)/2;let d='';for(let r=0;r<rows;r++)for(let k=0;k<n0;k++)d+=`M${f(x+k*step)} ${f(top+r*(ph+1.4))}h${pw}v${ph}h${-pw}z`;el('path',{d,fill:dark},g)};
   const vents=(x,wid,y0=4,y1=h-4)=>{let d='';for(let x2=x;x2<x+wid;x2+=4)d+=`M${f(x2)} ${y0}V${y1}`;el('path',{d,stroke:s,'stroke-opacity':.35,'stroke-width':1},g)};
-  const leds=(x,colors=[led])=>colors.forEach((c,k)=>el('circle',{cx:x+k*5,cy:Math.min(6,h/2),r:1.6,fill:c},g));
+  const leds=(x,colors=[led])=>n.half?0:colors.forEach((c,k)=>el('circle',{cx:x+k*5,cy:Math.min(6,h/2),r:1.6,fill:c},g));
   if(face==='server'||face==='blade'){const bays=face==='blade'?8:4,rows=face==='blade'?1:Math.max(1,Math.round(h/RU)),bwid=(bw*.7)/bays;for(let r=0;r<rows;r++)for(let k=0;k<bays;k++){const by=face==='blade'?4:3+r*(h-6)/rows,bh=face==='blade'?h-8:(h-6)/rows-2;el('rect',{x:f(x0+k*bwid),y:f(by),width:f(bwid-2.5),height:f(bh),rx:1,fill:'#f8fafc',stroke:s,'stroke-width':.6},g);el('rect',{x:f(x0+k*bwid+bwid*.15),y:f(by+bh-3.5),width:f(bwid*.5),height:1.6,fill:led},g)}vents(x0+bw*.72,bw*.26);leds(x0-12,[led,'#38bdf8'])}
   else if(face==='storage'){const rows=Math.max(1,Math.round(h/RU)),cols=6,cw=bw/cols;for(let r=0;r<rows;r++)for(let k=0;k<cols;k++)el('rect',{x:f(x0+k*cw),y:f(3+r*(h-6)/rows),width:f(cw-2),height:f((h-6)/rows-2),rx:1,fill:'#f8fafc',stroke:s,'stroke-width':.6},g);leds(x0-12,[led,'#f59e0b'])}
   else if(face==='switch'||face==='switch24'){ports(face==='switch'?24:12,2,x0,bw*.8);ports(4,1,x0+bw*.84,bw*.16,4.5,3.4);leds(x0-12,[led,led])}
   else if(face==='router'){ports(8,1,x0,bw*.45,4.5,3.8);for(let k=0;k<2;k++)el('rect',{x:f(x0+bw*.5+k*bw*.25),y:4,width:f(bw*.22),height:h-8,rx:1.5,fill:'#f8fafc',stroke:s,'stroke-width':.7},g);leds(x0-12,[led,'#38bdf8'])}
-  else if(face==='firewall'){el('rect',{x:x0-16,y:2,width:3,height:h-4,fill:'#dc2626'},g);ports(8,1,x0,bw*.6,4.2,3.6);ports(2,1,x0+bw*.7,bw*.25,5,3.6);leds(x0-10,[led])}
+  else if(face==='firewall'){el('rect',{x:n.half?x0-5:x0-16,y:2,width:3,height:h-4,fill:'#dc2626'},g);ports(8,1,x0,bw*.6,4.2,3.6);ports(2,1,x0+bw*.7,bw*.25,5,3.6);leds(x0-10,[led])}
   else if(face==='patch'){ports(24,1,x0,bw,3,3.4)}
-  else if(face==='fiber'){let d='';for(let k=0;k<12;k++){const x=x0+k*(bw/12);d+=`M${f(x)} ${f(mid-2)}h5v4h-5z`}el('path',{d,fill:'#0ea5e9'},g)}
+  else if(face==='fiber'){let d='';for(let k=0,m=n.half?6:12;k<m;k++){const x=x0+k*(bw/m);d+=`M${f(x)} ${f(mid-2)}h5v4h-5z`}el('path',{d,fill:'#0ea5e9'},g)}
   else if(face==='cable'){for(let k=0;k<5;k++)el('rect',{x:f(x0+k*(bw/5)),y:3,width:f(bw*.14),height:h-6,rx:3,fill:'none',stroke:dark,'stroke-width':1.2},g)}
   else if(face==='ups'){el('rect',{x:x0,y:4,width:bw*.3,height:h-8,rx:1.5,fill:'#0f172a'},g);el('rect',{x:x0+3,y:7,width:bw*.3-6,height:5,fill:led,'fill-opacity':.7},g);vents(x0+bw*.38,bw*.6);leds(x0-12,[led,'#f59e0b'])}
-  else if(face==='pdu'){let d='';for(let k=0;k<8;k++)d+=`M${f(x0+k*bw/8)} ${f(mid-3)}h7v6h-7z`;el('path',{d,fill:dark},g);leds(x0-12,['#f59e0b'])}
+  else if(face==='pdu'){let d='';for(let k=0,m=n.half?4:8;k<m;k++)d+=`M${f(x0+k*bw/m)} ${f(mid-3)}h7v6h-7z`;el('path',{d,fill:dark},g);leds(x0-12,['#f59e0b'])}
   else if(face==='kvm'){el('rect',{x:x0,y:3,width:bw,height:h-6,rx:2,fill:'#0f172a'},g);let d='';for(let k=0;k<14;k++)d+=`M${f(x0+4+k*(bw-8)/14)} ${f(mid)}h4`;el('path',{d,stroke:'#94a3b8','stroke-width':1.4},g)}
   else if(face==='shelf'){el('path',{d:`M${x0} ${h-5}H${x1}`,stroke:dark,'stroke-width':1.5},g)}
   else if(face==='brush'){let d='';for(let x=x0-40;x<x1;x+=2.2)d+=`M${f(x)} ${f(mid-3)}V${f(mid+3)}`;el('path',{d,stroke:dark,'stroke-width':.6,'stroke-opacity':.7},g)}
@@ -219,7 +222,7 @@ const nameOf=type=>basic[type]?.name||rackItems[type]?.name||(type==='rack'?'Rac
 // An art unit's picture says what it is: a name that only repeats the type, or none, isn't drawn. showName forces it on; hideName is a text turned off by hand.
 // A picture unit fills its slot, unless stretching would wreck it (a square icon in a 1U slot, a half-width box): then it keeps its proportions. n.artFit is someone's choice, either way, and a width dragged by hand means the picture should fill it.
 const ART_STRETCH=1.6,artKeeps=(n,s=ST().shapes[n.type])=>{if(n.artFit==='keep')return true;if(n.artFit==='fill'||n.inset)return false;const[,,vw,vh]=String(s?.vb||'').split(/[\s,]+/).map(Number),a=(vw/vh)/(n.w/n.h);return!(a>=1/ART_STRETCH&&a<=ART_STRETCH)};
-function labelHidden(n,l){const t=rackItems[n?.type];if(t?.face!=='art'||n.showName)return false;const v=String(C.resolve(n,l)??'').trim();return!v||v===t.name||v===n.hideName}
+function labelHidden(n,l){if(l.under)return true;const t=rackItems[n?.type];if(t?.face!=='art'||n.showName)return false;const v=String(C.resolve(n,l)??'').trim();return!v||v===t.name||v===n.hideName}
 // Build a node of any catalogue type at (x,y) top-left.
 function make(type,x,y,name){
   let units=0;if(/^rack(\d+)?$/.test(type)){units=+(type.slice(4)||42);type='rack'}
@@ -249,5 +252,5 @@ function iconSvg(type,{display='symbol',accent='#2f5ea8',fill='#ffffff',size=40,
 
 // a type called "constructor" is not a shape: these lists hold their own names only
 for(const o of[ST().shapes,rackItems,basic,linkTypes,themes,CATEGORY])if(o)Object.setPrototypeOf(o,null);
-return{basic,RU,RACK,rackItems,rackSize,rackFrame,rackDims,rackInner,rackU,rearX,drawRack,drawFace,linkTypes,applyLinkType,speedMbps,STATUS,PALETTE,CATEGORY,themes,applyTheme,catalog,kindOf,isDevice,nameOf,labelHidden,artKeeps,make,iconSvg};
+return{basic,RU,RACK,rackItems,rackSize,rackFrame,rackDims,rackInner,rackU,rearX,onRear,drawRack,drawFace,linkTypes,applyLinkType,speedMbps,STATUS,PALETTE,CATEGORY,themes,applyTheme,catalog,kindOf,isDevice,nameOf,labelHidden,artKeeps,make,iconSvg};
 })();

@@ -46,7 +46,7 @@ test('export: roof first, one row per U from the top (covered U left out), then 
   assert.equal(core[col(t,'typical')],'','no typical figure when power is known');assert.equal(fw[col(t,'typical')],'90');assert.equal(esx2[col(t,'typical')],'550');assert.equal(tray[col(t,'typical')],'120','30 W per roof fan');assert.equal(patch[col(t,'typical')],'');
   assert.equal(core[col(t,'field','serial')],'0012345');assert.equal(ups[col(t,'field','assetTag')],'AT-0077');assert.equal(esx2[col(t,'depth')],'750');assert.equal(core[col(t,'field','power')],'350');
   const ab=Object.fromEntries(t.about.filter(r=>r.length===2).map(([k,v])=>[k,v?.v??v]));assert.equal(ab.Rack,'A01');assert.equal(ab['Rack ID'],'rack-a01');assert.equal(ab['Height (U)'],42);assert.equal(ab['Depth (mm)'],1000);assert.equal(ab.Page,'Racks');assert.equal(ab.Drawing,'Comms room');assert.equal(ab.Exported,'2026-11-01 09:30');
-  assert.equal(t.about.filter(r=>r.length===1).length,5,'five how-to lines');assert.equal(t.sheet,'A01');assert.ok(t.lists.includes('Server')&&t.lists.includes('PDU 0U (vertical)')&&t.lists.includes('Roof fan tray (6 fans)'));
+  assert.equal(t.about.filter(r=>r.length===1).length,6,'six how-to lines');assert.equal(t.sheet,'A01');assert.ok(t.lists.includes('Server')&&t.lists.includes('PDU 0U (vertical)')&&t.lists.includes('Roof fan tray (6 fans)'));
   const b=RS.blankTable(24,'New rack',f.env);assert.equal(b.rows.length,1+24+2);assert.deepEqual(b.rows.map(r=>r[M]).filter(m=>m!=='Rack U'),['Roof','0U left','0U right']);assert.equal(b.about.find(r=>r[0]==='Height (U)')[1],24);assert.equal(b.about.find(r=>r[0]==='Rack ID')[1].v,'')});
 
 test('round trip: an exported spreadsheet imports with zero changes (xlsx, CSV, no Row ID column)',async()=>{const f=fixture(),t=exp(f);
@@ -329,3 +329,14 @@ test('art units: a CSV device type never resolves to a rack picture',()=>{withAr
 test('art units: a width set by hand survives an untouched sheet, and a built-in face set from the sheet spans the slot again',()=>{const f=withArt(),i=Shapes.rackInner(f.r);Racks.setInset(f.r,f.sw,.25,.25);assert.ok(Math.abs(f.sw.w-i.w/2)<.01);let t=RS.exportTable(f.r,f.rp.items,f.env);assert.ok(RS.plan(f.r,f.rp.items,RS.fromRows(grid(t),{doc:f.doc}),{},f.env).empty,'no changes');
   const g=grid(t);rowOf(g,t,'u-art')[col(t,'equipment')]='Server 1U';const P=RS.plan(f.r,f.rp.items,RS.fromRows(g,{doc:f.doc}),{},f.env);RS.apply(P,f.r,f.rp,f.env);assert.equal(f.sw.type,'rk-server');assert.equal(f.sw.inset,undefined);assert.equal(f.sw.w,i.w);assert.equal(f.sw.x,i.x);assert.equal(Racks.uOf(f.r,f.sw),30)});
 
+test('rear and half-width places: exported, imported with nothing to change, moved from the sheet, the rear view turned on',()=>{const f=fixture();f.r.views={rear:true};
+  const mk=(id,name,u,seat)=>{const n=Shapes.make('rk-switch',0,0,name);n.id=id;n.data={};f.rp.items.push(n);Racks.placeAt(f.r,n,u,{rear:false,half:null,...seat});return n};
+  mk('h-a','TOR-A',20,{half:'left'});mk('h-b','TOR-B',20,{half:'right'});mk('h-r','PDU-R',40,{rear:true});mk('h-q','TOR-R',20,{rear:true,half:'left'});
+  const t=exp(f),g=grid(t),M=col(t,'mount'),U=col(t,'u'),m=id=>[rowOf(g,t,id)[U],rowOf(g,t,id)[M]];
+  assert.deepEqual([m('h-a'),m('h-b'),m('h-r'),m('h-q'),m('u-core')],[['20','Left half'],['20','Right half'],['40','Rear'],['20','Rear left half'],['40','Rack U']]);
+  const p=planOf(f,g);assert.ok(p.empty,JSON.stringify(p.rows.filter(x=>x.status!=='same').map(x=>[x.what,x.conflict?.text])));assert.equal(p.rearOn,false);
+  // the same U is free on the other side and in the other half, taken in the same one
+  const c=grid(t);rowOf(c,t,'h-b')[M]='Left half';assert.ok(planOf(f,c).rows.some(x=>x.conflict),'two units in the left half');
+  // a rack that never showed its rear gets the rear view, and the unit lands on the rear rails
+  const f2=fixture(),t2=exp(f2),g2=grid(t2);assert.ok(!f2.r.views?.rear);rowOf(g2,t2,'u-patch')[col(t2,'mount')]='Rear';const p2=planOf(f2,g2);assert.equal(p2.rearOn,true);RS.apply(p2,f2.r,f2.rp,f2.env);
+  assert.ok(f2.r.views.rear);assert.equal(at(f2,'u-patch'),'U33 · rear');assert.ok(planOf(f2,g2).empty,'importing it again changes nothing')});
