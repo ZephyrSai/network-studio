@@ -1,0 +1,54 @@
+// draw.io drawings, written here as small files, read the way the app reads them.
+const test=require('node:test'),assert=require('node:assert'),fs=require('fs'),path=require('path'),vm=require('vm'),zlib=require('zlib');
+const {DOMParser}=require('./fixtures/mini-dom.js');
+const ctx={console,performance,queueMicrotask,setTimeout,clearTimeout,requestAnimationFrame:()=>0,navigator:{platform:'Mac',userAgent:''},Uint8Array,DataView,TextEncoder,TextDecoder,Blob,Response,DecompressionStream,DOMParser,atob,btoa,localStorage:{getItem:()=>null,setItem(){}}};ctx.globalThis=ctx;ctx.window=ctx;vm.createContext(ctx);
+const load=f=>vm.runInContext(fs.readFileSync(path.join(__dirname,'../js',f),'utf8').replace(/^const (\w+)=/m,'var $1=').replace(/\nconst (\w+) ?= ?\(\(\) ?=> ?\{/g,'\nvar $1=(()=>{'),ctx,{filename:f});
+for(const f of['core.js','stencils.js','shapes.js','router.js','layout.js','connectors.js','constraints.js','merge.js','racks.js','revisions.js','joinlines.js','packs.js','visio.js','drawio.js'])load(f);
+const C=ctx.Core,D=ctx.Drawio;
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const box=(id,v,st,x,y,w,h,o={})=>`<mxCell id="${id}" value="${esc(v)}" style="${st}" vertex="1" parent="${o.parent||1}"${o.more||''}><mxGeometry x="${x}" y="${y}" width="${w}" height="${h}" ${o.rel?'relative="1" ':''}as="geometry">${o.geo||''}</mxGeometry></mxCell>`;
+const line=(id,a,b,st='',o={})=>`<mxCell id="${id}" value="${esc(o.v||'')}" style="${st}" edge="1" parent="${o.parent||1}"${a?` source="${a}"`:''}${b?` target="${b}"`:''}><mxGeometry relative="1" as="geometry">${o.geo||''}</mxGeometry></mxCell>`;
+const model=(cells,at='pageWidth="1169" pageHeight="827"',base='<mxCell id="0"/><mxCell id="1" parent="0"/>')=>`<mxGraphModel ${at}><root>${base}${cells.join('')}</root></mxGraphModel>`;
+const file=(...models)=>`<mxfile host="app.diagrams.net">${models.map((m,i)=>`<diagram id="p${i}" name="Sheet ${i+1}">${m}</diagram>`).join('')}</mxfile>`;
+const read=async t=>D.toDoc(await D.load(t),'T'),items=r=>r.doc.pages[0].items,by=(r,t)=>items(r).find(n=>n.labels?.[0]?.text===t),near=(a,b,e=1.5)=>assert.ok(Math.abs(a-b)<=e,`${a} ≈ ${b}`);
+
+test('boxes, colours, text and labels',async()=>{
+  const r=await read(file(model([box(2,'<b>Core</b><br>10.0.0.1 &amp; up','rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;',100,100,120,60),box(3,'Choice','rhombus;html=1;',300,100,80,80),box(4,'Just text','text;html=1;align=left;',100,300,200,30),box(5,'a < b','ellipse;',400,300,80,80),box(6,'','shape=line;strokeWidth=2;',100,400,200,10)])));
+  const[a,b,t,e,l]=items(r);assert.equal(a.type,'roundrect');assert.equal(a.fill,'#dae8fc');assert.equal(a.stroke,'#6c8ebf');assert.equal(a.labels[0].text,'Core\n10.0.0.1 & up');assert.equal(a.labels[0].size,14);assert.equal(a.labels[0].bold,true);near(a.labels[0].x,160);
+  assert.equal(b.type,'diamond');assert.equal(b.fill,'#ffffff');assert.equal(b.stroke,'#000000');assert.equal(t.kind,'text');assert.equal(t.labels[0].align,'start');near(t.labels[0].x,102);assert.equal(e.labels[0].text,'a < b');assert.equal(l.kind,'edge');near(l.points[0][1],405);assert.equal(r.doc.pages[0].paper,'A4');assert.equal(r.doc.pages[0].orientation,'landscape')});
+
+test('compressed drawings and several pages, with links between them',async()=>{
+  const m1=model([`<object id="2" label="Go" link="data:page/id,p1" ip="10.1.1.1" Serial_no_="S1"><mxCell style="html=1;" vertex="1" parent="1"><mxGeometry x="50" y="50" width="100" height="50" as="geometry"/></mxCell></object>`,`<UserObject id="3" label="Web" link="https://example.com" tooltip="Two&lt;br&gt;lines"><mxCell style="html=1;" vertex="1" parent="1"><mxGeometry x="50" y="200" width="100" height="50" as="geometry"/></mxCell></UserObject>`,`<UserObject id="4" label="Bad" link="javascript:alert(1)"><mxCell style="html=1;" vertex="1" parent="1"><mxGeometry x="50" y="300" width="100" height="50" as="geometry"/></mxCell></UserObject>`]),pack=m=>zlib.deflateRawSync(Buffer.from(encodeURIComponent(m))).toString('base64');
+  const r=await read(file(pack(m1),pack(model([box(2,'Two','',10,10,50,50)]))));assert.equal(r.doc.pages.length,2);assert.equal(r.doc.pages[1].name,'Sheet 2');const g=by(r,'Go');assert.equal(g.url,'#page:'+r.doc.pages[1].id);assert.equal(g.data.ip,'10.1.1.1');assert.equal(by(r,'Web').url,'https://example.com');assert.equal(by(r,'Web').data.notes,'Two\nlines');assert.equal(by(r,'Bad').url,undefined)});
+
+test('network shapes become devices, unknown library shapes labelled boxes, pictures stay pictures',async()=>{
+  const lib=(id,st,t)=>box(id,t,st+';html=1;verticalLabelPosition=bottom;verticalAlign=top;',id*90,100,60,60);
+  const want={2:['shape=mxgraph.cisco.routers.router','router'],3:['shape=mxgraph.cisco.switches.layer_3_switch','l3switch'],4:['shape=mxgraph.cisco19.rect;prIcon=asa_5500','firewall'],5:['image;image=img/lib/clip_art/networks/Firewall_128x128.png','firewall'],6:['shape=mxgraph.networks.wireless_hub','wap'],7:['shape=mxgraph.cisco.computers_and_peripherals.printer','printer'],8:['shape=mxgraph.networks.ups_enterprise','ups'],9:['shape=mxgraph.networks.user_male','user']};
+  const r=await read(file(model([...Object.entries(want).map(([id,[st]])=>lib(+id,st,'d'+id)),lib(10,'shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.vpc','vpc'),lib(11,'shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_groups','grp'),lib(12,'shape=image;image=data:image/png,iVBORw0KGgoAAAANSUhEUg==','pic'),lib(13,'shape=image;image=https://example.com/a.png','far')])));
+  for(const[id,[,t]]of Object.entries(want))if(+id!==6)assert.equal(by(r,'d'+id).type,t,id);assert.ok(['wap','hub'].includes(by(r,'d6').type));const d=by(r,'d2');assert.equal(d.w,60);assert.ok(d.labels[0].y>d.y+d.h);
+  assert.equal(by(r,'vpc').type,'rect');assert.equal(by(r,'vpc').data.drawioShape,'vpc');assert.equal(by(r,'grp').type,'rect');assert.equal(by(r,'pic').image,'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==');assert.ok(!by(r,'far').image);assert.equal(r.stats.boxes,3)});
+
+test('containers, swimlanes, groups and layers',async()=>{
+  const r=await read(file(model([box(2,'DMZ','swimlane;startSize=30;fillColor=#ffe6cc;',100,100,300,200),box(3,'In','html=1;',20,50,80,40,{parent:2}),box(4,'','group',500,100,200,100),box(5,'G1','html=1;',0,0,80,40,{parent:4}),box(6,'G2','html=1;',100,0,80,40,{parent:4}),box(7,'Folded','swimlane;',100,400,120,30,{more:' collapsed="1"',geo:'<mxRectangle width="300" height="150" as="alternateBounds"/>'}),box(8,'Inside','html=1;',10,40,60,30,{parent:7}),box(9,'Off','html=1;',10,10,60,30,{parent:'L2'})],'pageWidth="1169" pageHeight="827"','<mxCell id="0"/><mxCell id="1" value="Net" parent="0"/><mxCell id="L2" value="Notes" visible="0" parent="0"/>')));
+  const z=by(r,'DMZ');assert.equal(z.kind,'zone');assert.equal(z.headerFill,'#ffe6cc');near(by(r,'In').x,120);near(by(r,'In').y,150);assert.ok(by(r,'G1').group);assert.equal(by(r,'G1').group,by(r,'G2').group);near(by(r,'G2').x,600);assert.equal(items(r).filter(n=>n.w===200&&n.h===100).length,0);
+  assert.equal(by(r,'Folded').w,300);assert.ok(by(r,'Inside'));assert.deepEqual(JSON.parse(JSON.stringify(r.doc.layers.map(l=>[l.name,l.visible]))),[['Net',true],['Notes',false]]);assert.equal(by(r,'Off').layer,r.doc.layers[1].id)});
+
+test('connectors: ends, way points, arrows, dashes and labels',async()=>{
+  const A=box(2,'A','html=1;',100,100,100,60),B=box(3,'B','html=1;',400,300,100,60),pts='<Array as="points"><mxPoint x="300" y="130"/><mxPoint x="300" y="330"/></Array>';
+  const r=await read(file(model([A,B,line(4,2,3,'edgeStyle=orthogonalEdgeStyle;exitX=1;exitY=0.5;entryX=0;entryY=0.5;strokeColor=#ff0000;strokeWidth=3;dashed=1;endArrow=none;startArrow=oval;startFill=0;',{geo:pts,v:'trunk'}),line(5,2,3,'html=1;'),line(6,2,3,'edgeStyle=orthogonalEdgeStyle;'),line(7,'','','endArrow=open;',{geo:'<mxPoint x="10" y="500" as="sourcePoint"/><mxPoint x="200" y="500" as="targetPoint"/>'}),line(8,2,'','html=1;'),line(9,2,3,'edgeStyle=orthogonalEdgeStyle;',{geo:'<Array as="points"><mxPoint x="120" y="330"/></Array>'}),box(10,'near A','edgeLabel;html=1;',-.8,0,0,0,{parent:5,rel:true})])));
+  const e=items(r).filter(n=>n.kind==='edge'),[a,b,c,d,f]=e;assert.equal(e.length,5);const n=by(r,'A');
+  assert.deepEqual(JSON.parse(JSON.stringify(a.points)),[[200,130],[300,130],[300,330],[400,330]]);assert.equal(a.routing,'hv');assert.equal(a.stroke,'#ff0000');assert.equal(a.strokeWidth,3);assert.equal(a.dash,'6 4');assert.equal(a.startMarker,'circle');assert.equal(a.endMarker,'none');assert.equal(a.labels[0].text,'trunk');assert.equal(a.from.node,n.id);assert.equal(n.ports.find(p=>p.id===a.from.port).name,'Right');
+  assert.equal(b.routing,'straight');assert.equal(b.endMarker,'arrow');assert.equal(b.labels[0].text,'near A');near(b.labels[0].anchor.t,.1,.01);assert.equal(c.routing,'auto');assert.equal(c.to.node,by(r,'B').id);assert.equal(d.endMarker,'openArrow');assert.equal(d.from,null);
+  // leaves A straight down at the way point, not from the middle
+  near(f.points[0][0],120);near(f.points[0][1],160);assert.ok(f.points.every((q,i)=>!i||Math.abs(q[0]-f.points[i-1][0])<.1||Math.abs(q[1]-f.points[i-1][1])<.1))});
+
+test('a drawing far off its sheet is moved onto one page that holds it',async()=>{
+  const r=await read(file(model([box(2,'L','html=1;',-900,-400,100,50),box(3,'R','html=1;',900,700,100,50)])));const p=r.doc.pages[0],s=C.pageSize(p);for(const n of p.items)assert.ok(n.x>=0&&n.y>=0&&n.x+n.w<=s.w&&n.y+n.h<=s.h);near(p.items[1].x-p.items[0].x,1800,.01);assert.equal(p.items[0].x%10,0)});
+
+test('an area drawn behind shapes becomes a zone; one with a connector stays a shape',async()=>{
+  const inside=y=>[box('a'+y,'x'+y,'html=1;',120,y+20,60,40),box('b'+y,'y'+y,'html=1;',220,y+20,60,40)];
+  const r=await read(file(model([box(2,'Site','rounded=1;verticalAlign=top;',100,100,300,120),...inside(100),box(3,'Wired','html=1;',100,300,300,120),...inside(300),line(4,3,'a100')])));assert.equal(by(r,'Site').kind,'zone');assert.equal(by(r,'Wired').kind,'node')});
+
+test('nothing from the file ends up as markup or an outside address',async()=>{
+  const r=await read(file(model([box(2,'<img src=x onerror=alert(1)>Hi','html=1;fillColor=red&quot;onload=1;strokeColor=url(http://x);dashed=1;dashPattern=1&lt;b;',10,10,50,50),box(3,'','shape=image;image=data:text/html,PHN2Zz4=',100,10,50,50)])));const n=by(r,'Hi');assert.equal(n.fill,'#ffffff');assert.equal(n.stroke,'#000000');assert.equal(n.dash,'6 4');assert.ok(!items(r).some(x=>x.image));
+  assert.equal(D._.plainText('a &lt;script&gt; b',true),'a <script> b');assert.equal(D._.color('light-dark(#fff, #000)'),'#ffffff');await assert.rejects(read('<mxfile><diagram>zzzz</diagram></mxfile>'),/damaged/);assert.equal(D.isDrawing('<mxlibrary>[]</mxlibrary>'),false);assert.equal(D.isDrawing('<?xml version="1.0"?>\n<mxfile>'),true)});

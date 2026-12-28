@@ -148,9 +148,12 @@ function children(r,ctx){const own=kids(kid(r.el,'Shapes'),'Shape'),mkids=r.mast
 // A 1-D shape is a connector or line, unless it is a group or a picture (rack-mount devices are 1-D groups that snap to rails).
 function isLine(r,ctx){if(!(cellRaw(r,'BeginX')&&cellRaw(r,'EndX')))return false;for(let x=r;x;x=x.master)if(kid(x.el,'ForeignData'))return false;return!children(r,ctx).length}
 function textOf(r){for(let x=r;x;x=x.master){const t=kid(x.el,'Text');if(t){let s='';const walk=n=>{for(const c of n.childNodes){if(c.nodeType===3)s+=c.nodeValue;else if(c.nodeType===1&&c.localName==='fld')s+=c.textContent;else if(c.nodeType===1)walk(c)}};walk(t);return s.replace(/\r\n?/g,'\n').replace(/\n+$/,'').trim()}}return''}
-function dataOf(r,fields=C.FIELDS){const out={},own=new Map(fields.map(f=>[f.label.toLowerCase(),f])),KEYS=[[/^(ip|ip ?address|ipv4)$/i,'ip'],[/host ?name|network name|^name$/i,'hostname'],[/manufacturer|vendor|make/i,'vendor'],[/model|product (number|name)/i,'model'],[/serial/i,'serial'],[/mac/i,'mac'],[/location|building|room|floor/i,'location'],[/operating system|^os$|firmware/i,'os'],[/asset/i,'asset'],[/owner|department/i,'owner'],[/^status$/i,'status'],[/power/i,'power']];
+// The field a piece of data belongs in: by its label or key, then by the names other tools use, else a field of its own.
+const KEYS=[[/^(ip|ip ?address|ipv4)$/i,'ip'],[/host ?name|network name|^name$/i,'hostname'],[/manufacturer|vendor|make/i,'vendor'],[/model|product (number|name)/i,'model'],[/serial/i,'serial'],[/mac/i,'mac'],[/location|building|room|floor/i,'location'],[/operating system|^os$|firmware/i,'os'],[/asset/i,'asset'],[/owner|department/i,'owner'],[/^status$/i,'status'],[/power/i,'power']];
+function fieldFor(lab,fields=C.FIELDS){const l=String(lab).trim().toLowerCase(),f=fields.find(x=>x.label.toLowerCase()===l)||fields.find(x=>x.key.toLowerCase()===l),key=f?.key||KEYS.find(([re])=>re.test(lab))?.[1]||l.replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');return key?{key,number:f?.type==='number'||key==='power'}:null}
+function dataOf(r,fields=C.FIELDS){const out={};
   for(const sec of mergedSections(r,'Property'))for(const row of sec.rows.values()){const lab=row.cells.Label?.getAttribute('V')||row.N?.replace(/^Prop\./,'')||'',val=row.cells.Value?.getAttribute('V');if(!lab||val==null||val===''||row.cells.Invisible?.getAttribute('V')==='1')continue;
-    const f=own.get(lab.toLowerCase()),k=f?.key||KEYS.find(([re])=>re.test(lab))?.[1]||lab.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');if(k&&out[k]==null)out[k]=(f?.type==='number'||k==='power')&&!isNaN(+val)?+val:val}return out}
+    const f=fieldFor(lab,fields);if(f&&out[f.key]==null)out[f.key]=f.number&&!isNaN(+val)?+val:val}return out}
 // Data on the shapes inside a group (a faceplate in a labelled box): the group's own comes first, then theirs, outermost first.
 function dataWithin(r,ctx){const out=dataOf(r);for(const c of children(r,ctx))for(const[k,v]of Object.entries(dataWithin(c,ctx)))if(out[k]==null)out[k]=v;return out}
 // Hyperlinks of a shape, its default first: a web address, or another page of the drawing (by name).
@@ -179,7 +182,8 @@ function placeLabel(l,r,env,p,X,Y,k,text,turn){const tb=textBlock(r,env),ts=text
 const degrees=a=>{const d=+(-a*180/Math.PI%360).toFixed(2);return(d>180?d-360:d<=-180?d+360:d)||0};
 function userCell(r,name){for(const sec of mergedSections(r,'User'))for(const row of sec.rows.values())if(row.N===name||row.N==='User.'+name)return row.cells.Value?.getAttribute('V')||'';return''}
 // Port's own description of an item (User.PortProps, written by Port's Visio export), checked field by field.
-function portProps(r,kind){let o;try{o=JSON.parse(userCell(r,'PortProps')||'{}')}catch{o={}}if(!o||typeof o!=='object')return{};const out={},is=(k,re)=>typeof o[k]==='string'&&re.test(o[k]);
+const portProps=(r,kind)=>propsFrom(userCell(r,'PortProps'),kind);
+function propsFrom(json,kind){let o;try{o=JSON.parse(json||'{}')}catch{o={}}if(!o||typeof o!=='object')return{};const out={},is=(k,re)=>typeof o[k]==='string'&&re.test(o[k]);
   if(is('pin',/^(frame|[tblr]{1,2})$/))out.pin=o.pin;
   if(kind==='zone'){if(is('style',/^(plain|header|outline|tab)$/))out.style=o.style;for(const k of['contain','autoFit','showMeta'])if(typeof o[k]==='boolean')out[k]=o[k];if(is('dash',/^[\d. ]{0,24}$/))out.dash=o.dash}
   if(kind==='node'){if(is('display',/^(symbol|card|tile|circle|shape|none)$/))out.display=o.display;if(Array.isArray(o.ports)&&o.ports.length<=256&&o.ports.every(p=>Array.isArray(p)&&p[0]>=0&&p[0]<=1&&p[1]>=0&&p[1]<=1))out.ports=o.ports.map(p=>({id:C.uid(),x:+p[0],y:+p[1],name:String(p[2]??'').slice(0,60)}))}
@@ -221,8 +225,8 @@ async function stencilToPack(file){const v=await load(file),name=file.name.repla
 
 // ---------- drawing → document ----------
 // Recognised network masters can become Port's own devices (with analysis); otherwise they keep the Visio look.
-const DEVICES=[[/firewall|asa|fortigate|palo/i,'firewall'],[/layer ?3|l3 ?switch|multilayer/i,'l3switch'],[/switch/i,'switch'],[/router/i,'router'],[/wireless ?(lan)? ?controller|wlc/i,'wlc'],[/access point|\bap\b|wifi|wireless/i,'wap'],[/load ?balancer/i,'loadbalancer'],
-  [/server|blade/i,'server'],[/storage|san\b|nas\b/i,'storage'],[/laptop|notebook/i,'laptop'],[/pc|workstation|desktop|computer/i,'workstation'],[/printer/i,'printer'],[/ip ?phone|phone/i,'ipphone'],[/ptz/i,'ptzcamera'],[/fish ?eye/i,'fisheyecamera'],[/turret|eye ?ball/i,'turretcamera'],[/bullet.*cam|cam.*bullet/i,'bulletcamera'],[/dome.*cam|cam.*dome/i,'domecamera'],[/camera|cctv/i,'camera'],[/door ?controller/i,'doorcontroller'],[/card ?reader/i,'cardreader'],[/cloud|internet/i,'internet'],[/modem/i,'modem'],[/ups\b/i,'ups']];
+const DEVICES=[[/firewall|\basa|fortigate|palo ?alto/i,'firewall'],[/layer ?3|l3 ?switch|multilayer/i,'l3switch'],[/switch/i,'switch'],[/router/i,'router'],[/wireless ?(lan)? ?controller|wlc/i,'wlc'],[/access point|\bap\b|wifi|wireless/i,'wap'],[/load ?balancer/i,'loadbalancer'],
+  [/server|blade/i,'server'],[/storage|\bsan\b|\bnas/i,'storage'],[/laptop|notebook/i,'laptop'],[/\bpcs?\b|workstation|desktop|computer/i,'workstation'],[/printer/i,'printer'],[/ip ?phone|phone/i,'ipphone'],[/ptz/i,'ptzcamera'],[/fish ?eye/i,'fisheyecamera'],[/turret|eye ?ball/i,'turretcamera'],[/bullet.*cam|cam.*bullet/i,'bulletcamera'],[/dome.*cam|cam.*dome/i,'domecamera'],[/camera|cctv/i,'camera'],[/door ?controller/i,'doorcontroller'],[/card ?reader/i,'cardreader'],[/cloud|internet/i,'internet'],[/modem/i,'modem'],[/\bups\b|smart-?ups/i,'ups']];
 function deviceType(name){if(!name)return null;for(const[re,t]of DEVICES)if(re.test(name)&&Stencils.shapes[t])return t;return null}
 async function drawingToDoc(file,opt={}){const v=await load(file),urls=[],stats={nurbs:0,emf:0,shapes:0,links:0,urls:0,zones:0,images:0,text:0,devices:0,restored:0,restoredLinks:0},doc=C.newDoc(file.name.replace(/\.[^.]+$/,'')),stencils={};doc.pages=[];
   const layerIds=new Map();const layerFor=(pv,idx)=>{const L=pv.layers[idx];if(!L)return doc.layers[0].id;if(!layerIds.has(L.name)){let l=doc.layers.find(x=>x.name===L.name);if(!l){l={id:C.uid(),name:L.name,visible:L.visible,locked:false,print:L.print};doc.layers.push(l)}layerIds.set(L.name,l.id)}return layerIds.get(L.name)};
@@ -305,6 +309,6 @@ async function openDrawing(file){notify('Reading '+file.name+'…',2000);let pee
     notify(`Imported ${file.name}: ${bits.join(' · ')}.${stats.emf?` ${stats.emf} picture${stats.emf>1?'s':''} could not be drawn and appear${stats.emf>1?'':'s'} as dashed boxes.`:''}`,8000)}}
 // .vss / .vsd / .vst are read by js/vsdbin.js; isLegacy is true only when that reader is missing.
 const legacyOk=()=>typeof VsdBin!=='undefined',isStencil=name=>/\.(vssx|vssm)$/i.test(name)||legacyOk()&&/\.vss$/i.test(name),isDrawing=name=>/\.(vsdx|vsdm|vstx|vstm)$/i.test(name)||legacyOk()&&/\.(vsd|vst)$/i.test(name),isLegacy=name=>!legacyOk()&&/\.(vsd|vss|vst)$/i.test(name);
-return{load,stencilToPack,drawingToDoc,openDrawing,isStencil,isDrawing,isLegacy,deviceType,repad,_:{geomPath,geomPoints,evalF,color,ellArc,degrees}};
+return{load,stencilToPack,drawingToDoc,openDrawing,isStencil,isDrawing,isLegacy,deviceType,fieldFor,propsFrom,repad,_:{geomPath,geomPoints,evalF,color,ellArc,degrees}};
 })();
 if(typeof module!=='undefined')module.exports=Visio;
