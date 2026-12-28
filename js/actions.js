@@ -99,7 +99,7 @@ const actions={
   toggleRibbon:()=>{document.body.classList.remove('ribbonPeek');setChrome('ribbonCollapsed',!S.prefs.ribbonCollapsed)},toggleHeader:()=>setChrome('showHeader',S.prefs.showHeader===false),toggleStatus:()=>setChrome('showStatus',S.prefs.showStatus===false),
   focusMode:()=>{const on=!document.body.classList.contains('focus');if(on){S.prefs.beforeFocus={leftOpen:S.prefs.leftOpen,rightOpen:S.prefs.rightOpen,showHeader:S.prefs.showHeader,ribbonCollapsed:S.prefs.ribbonCollapsed,showStatus:S.prefs.showStatus};Object.assign(S.prefs,{leftOpen:false,rightOpen:false,showHeader:false,ribbonCollapsed:true})}else Object.assign(S.prefs,S.prefs.beforeFocus||{leftOpen:true,rightOpen:true,showHeader:true,ribbonCollapsed:false,showStatus:true});document.body.classList.toggle('focus',on);savePrefs();applyLayoutPrefs();if(on)notify('Focus mode: ribbon tabs still open their tools · Ctrl+. or the button at top-right to exit.',3500)},
   uiTheme:()=>{S.prefs.theme=S.prefs.theme==='dark'?'light':S.prefs.theme==='light'?'auto':'dark';savePrefs();applyUiTheme();notify('Interface theme: '+S.prefs.theme)},
-  importShapes:()=>$('shapeInput').click(),managePacks:()=>Workspace.openPacks(),myDrawings:()=>Workspace.openDrawings(),
+  importShapes:()=>$('shapeInput').click(),managePacks:()=>Workspace.openPacks(),myDrawings:()=>Workspace.openDrawings(),versions:()=>Versions.open(),
   shortcuts:()=>openShortcuts(),help:()=>openHelp(),palette:()=>openPalette(),about:()=>openHelp(),
 };
 for(const[k]of Ports.MODES)actions['ports_'+k]=()=>Quick.arrangePorts(k);
